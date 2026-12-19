@@ -1,0 +1,29 @@
+"""12-factor configuration.
+
+SECURITY INVARIANT: there are deliberately NO Modal credential fields here.
+Visitors bring their own token per request; the server must never be able to
+fall back to a developer token because no such setting exists.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    environment: Literal["dev", "prod"] = "dev"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    host: str = "127.0.0.1"
+    port: int = 8000  # Railway injects PORT; pydantic-settings maps it to `port`.
+
+    @property
+    def docs_enabled(self) -> bool:
+        return self.environment != "prod"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
