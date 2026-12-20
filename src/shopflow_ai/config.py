@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000  # Railway injects PORT; pydantic-settings maps it to `port`.
 
+    # Pinned, overridable without a code change. Verify on a T4 with scripts/smoke_modal.py.
+    vllm_version: str = "0.32.0"
+    # How long POST /api/gpu/start waits for sandbox creation before answering anyway.
+    gpu_start_grace_seconds: float = 15.0
+
     @property
     def docs_enabled(self) -> bool:
         return self.environment != "prod"
