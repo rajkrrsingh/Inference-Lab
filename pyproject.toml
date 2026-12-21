@@ -64,3 +64,5 @@ omit = ["*/gpu/modal_launcher.py"]
 
 [tool.coverage.report]
 show_missing = true
+# CI gate: the build fails if total coverage drops below this.
+fail_under = 95

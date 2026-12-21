@@ -1,4 +1,4 @@
-.PHONY: install format lint typecheck test check run
+.PHONY: audit install format lint typecheck test check run
 
 install:
 	uv sync
@@ -18,6 +18,10 @@ test:
 	uv run pytest --cov
 
 check: lint typecheck test
+
+audit:
+	uv export --no-dev --no-emit-project --no-hashes -o /tmp/shopflow-req.txt
+	uvx pip-audit -r /tmp/shopflow-req.txt --no-deps --disable-pip
 
 run:
 	uv run uvicorn main:app --reload

@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read # least privilege: CI only needs to read the repo
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true # a newer push supersedes the running one
+
+env:
+  UV_LOCKED: "1" # fail if uv.lock is out of date with pyproject.toml
+
+jobs:
+  check:
+    name: lint, types, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install (Python version comes from .python-version)
+        run: uv sync
+      - name: Ruff, mypy strict, pytest with coverage gate
+        run: make check
+      - name: JavaScript syntax check
+        run: |
+          for f in src/shopflow_ai/static/js/*.js; do node --check "$f"; done
+
+  audit:
+    name: dependency vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Audit runtime dependencies
+        run: |
+          uv export --no-dev --no-emit-project --no-hashes -o requirements.txt
+          uvx pip-audit -r requirements.txt --no-deps --disable-pip
