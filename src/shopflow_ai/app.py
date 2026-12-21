@@ -1,8 +1,11 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from shopflow_ai import __version__
 from shopflow_ai.api import chat, gpu, health
@@ -10,6 +13,8 @@ from shopflow_ai.config import Settings, get_settings
 from shopflow_ai.gpu.manager import GpuManager
 from shopflow_ai.logging import AccessLogMiddleware
 from shopflow_ai.tools.builtin import default_registry
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(settings: Settings | None = None, gpu_manager: GpuManager | None = None) -> FastAPI:
@@ -53,4 +58,10 @@ def create_app(settings: Settings | None = None, gpu_manager: GpuManager | None 
     app.include_router(health.router)
     app.include_router(gpu.router)
     app.include_router(chat.router)
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

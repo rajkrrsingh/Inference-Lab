@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ShopFlow AI</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>ShopFlow AI</h1>
+    <p class="tagline">Multi-persona store concierge &middot; inference runs on <strong>your</strong> Modal GPU</p>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="card" aria-labelledby="gpu-h">
+        <h2 id="gpu-h">1. Your GPU</h2>
+        <label for="token-id">Modal Token ID</label>
+        <input id="token-id" type="text" autocomplete="off" spellcheck="false" placeholder="ak-...">
+        <label for="token-secret">Modal Token Secret</label>
+        <input id="token-secret" type="password" autocomplete="off" spellcheck="false" placeholder="as-...">
+        <label class="check">
+          <input id="remember" type="checkbox">
+          Remember my token on this device
+        </label>
+        <p class="hint warn" id="remember-hint" hidden>
+          Stored in this browser's localStorage, unencrypted. Anyone with access to this
+          browser profile can read it. Leave unchecked on shared computers.
+        </p>
+        <div class="row">
+          <button id="start" type="button" class="primary">Start GPU</button>
+          <button id="stop" type="button" class="danger" disabled>Stop GPU</button>
+        </div>
+        <p class="status"><span id="gpu-badge" class="badge stopped">Stopped</span>
+          <span id="idle" class="idle" hidden></span></p>
+        <p id="gpu-msg" class="hint" role="status"></p>
+        <p class="hint">First start downloads the model and takes about 5 minutes. Create a
+          token at modal.com &rarr; Settings &rarr; API Tokens.</p>
+      </section>
+
+      <section class="card" aria-labelledby="samples-h">
+        <h2 id="samples-h">Try these</h2>
+        <h3>Orders</h3>
+        <ul class="samples">
+          <li><code>ORD-1001</code> shipped</li>
+          <li><code>ORD-1002</code> in transit</li>
+          <li><code>ORD-1003</code> delivered</li>
+          <li><code>ORD-1004</code> delayed</li>
+        </ul>
+        <h3>Products (SKU)</h3>
+        <ul class="samples">
+          <li><code>PHN-100</code> Phone X1</li>
+          <li><code>LAP-200</code> Laptop Pro 14</li>
+          <li><code>HDP-300</code> NoiseGuard Headphones</li>
+          <li><code>WTC-400</code> Pulse Smartwatch</li>
+        </ul>
+        <p class="hint">e.g. "Where is order ORD-1004?" or "Is PHN-100 in stock?"</p>
+      </section>
+    </aside>
+
+    <section class="chat card" aria-labelledby="chat-h">
+      <div class="chat-head">
+        <h2 id="chat-h">2. Chat</h2>
+        <label for="persona" class="sr-only">Persona</label>
+        <select id="persona"></select>
+        <button id="new-chat" type="button">New chat</button>
+      </div>
+      <p id="persona-desc" class="hint"></p>
+      <div id="log" class="log" role="log" aria-live="polite"></div>
+      <form id="composer" class="composer" autocomplete="off">
+        <label for="input" class="sr-only">Message</label>
+        <textarea id="input" rows="2" maxlength="4000" placeholder="Start the GPU, wait for Ready, then ask something..." disabled></textarea>
+        <button id="send" type="submit" class="primary" disabled>Send</button>
+        <button id="cancel" type="button" hidden>Cancel</button>
+      </form>
+    </section>
+  </main>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
