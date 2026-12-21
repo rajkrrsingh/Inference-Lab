@@ -12,6 +12,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -22,6 +23,15 @@ from shopflow_ai.gpu.launcher import GpuLauncher
 logger = logging.getLogger(__name__)
 
 RECORD_TTL_SECONDS = 2 * 3600
+TUNNEL_HOST_SUFFIX = ".modal.host"
+
+
+def validate_tunnel_url(url: str) -> None:
+    """SSRF defence: only call https://<something>.modal.host, whatever the SDK returned."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not host.endswith(TUNNEL_HOST_SUFFIX):
+        raise GpuError("The GPU tunnel address was not recognised.")
 
 
 class LaunchState(StrEnum):
@@ -151,6 +161,7 @@ class GpuManager:
         if url is None:
             url = await self._launcher.get_tunnel_url(creds, sid)
             if url:
+                validate_tunnel_url(url)
                 self._tunnels[sid] = url
         if url:
             probe = await self._probe(url, sandbox_key)
@@ -163,6 +174,17 @@ class GpuManager:
             self._tunnels.pop(sid, None)
             return StatusResult(LaunchState.TERMINATED, sid)
         return StatusResult(LaunchState.STARTING, sid)
+
+    async def tunnel_url(self, creds: ModalCredentials, sandbox_id: str) -> str:
+        """The validated tunnel URL for a sandbox. The browser never supplies a URL."""
+        url = self._tunnels.get(sandbox_id)
+        if url is None:
+            url = await self._launcher.get_tunnel_url(creds, sandbox_id)
+            if url is None:
+                raise GpuNotFound("The GPU is not ready. Start it and wait for Ready.")
+            validate_tunnel_url(url)
+            self._tunnels[sandbox_id] = url
+        return url
 
     async def _probe(self, tunnel_url: str, sandbox_key: str) -> _Probe:
         try:

@@ -43,7 +43,7 @@ class StopResponse(BaseModel):
     state: str = "stopped"
 
 
-def _to_http(exc: GpuError) -> HTTPException:
+def gpu_error_to_http(exc: GpuError) -> HTTPException:
     if isinstance(exc, GpuAuthError):
         code = 401
     elif isinstance(exc, GpuNotFound):
@@ -61,7 +61,7 @@ async def start(creds: Credentials, manager: Manager) -> StartResponse:
     try:
         result = await manager.start(creds)
     except GpuError as exc:
-        raise _to_http(exc) from None
+        raise gpu_error_to_http(exc) from None
     return StartResponse(
         launch_id=result.launch_id,
         sandbox_id=result.sandbox_id,
@@ -82,7 +82,7 @@ async def status(
     try:
         result = await manager.status(creds, sandbox_key, launch_id, sandbox_id)
     except GpuError as exc:
-        raise _to_http(exc) from None
+        raise gpu_error_to_http(exc) from None
     return StatusResponse(
         state=result.state,
         sandbox_id=result.sandbox_id,
@@ -96,5 +96,5 @@ async def stop(body: StopRequest, creds: Credentials, manager: Manager) -> StopR
     try:
         await manager.stop(creds, body.launch_id, body.sandbox_id)
     except GpuError as exc:
-        raise _to_http(exc) from None
+        raise gpu_error_to_http(exc) from None
     return StopResponse()

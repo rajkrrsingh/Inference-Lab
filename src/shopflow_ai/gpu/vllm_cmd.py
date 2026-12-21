@@ -6,6 +6,7 @@ LORA_MODULES: dict[str, str] = {
     "support": "Ompatil19/SupportLM_V1.0.2",
 }
 PORT = 8000
+MAX_MODEL_LEN = 4096  # context window; the chat budget check uses the same number
 
 
 def build_vllm_argv(port: int = PORT) -> list[str]:
@@ -24,7 +25,7 @@ def build_vllm_argv(port: int = PORT) -> list[str]:
         "--dtype",
         "half",  # T4 (Turing) has no bfloat16
         "--max-model-len",
-        "4096",
+        str(MAX_MODEL_LEN),
         "--gpu-memory-utilization",
         "0.85",
         "--enable-lora",
