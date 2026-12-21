@@ -3,8 +3,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from shopflow_ai import __version__
@@ -12,12 +13,23 @@ from shopflow_ai.api import chat, gpu, health
 from shopflow_ai.config import Settings, get_settings
 from shopflow_ai.gpu.manager import GpuManager
 from shopflow_ai.logging import AccessLogMiddleware
+from shopflow_ai.middleware import (
+    BodyLimitMiddleware,
+    CredentialQueryGuard,
+    ErrorShieldMiddleware,
+    SecurityHeadersMiddleware,
+)
+from shopflow_ai.ratelimit import RateLimiter
 from shopflow_ai.tools.builtin import default_registry
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app(settings: Settings | None = None, gpu_manager: GpuManager | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    gpu_manager: GpuManager | None = None,
+    limiter: RateLimiter | None = None,
+) -> FastAPI:
     """App factory: no import-time side effects, so tests can build isolated apps.
 
     `gpu_manager` is injectable so tests can use a fake launcher instead of real Modal.
@@ -54,7 +66,26 @@ def create_app(settings: Settings | None = None, gpu_manager: GpuManager | None 
         redoc_url=None,
         openapi_url="/openapi.json" if settings.docs_enabled else None,
     )
+    app.state.limiter = limiter or RateLimiter()
+    app.state.trust_forwarded_for = settings.trust_forwarded_for
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default echoes each offending `input` back. We return only where and why,
+        # and never report header problems at all.
+        errors = [
+            {"field": ".".join(str(part) for part in err["loc"][1:]), "message": err["msg"]}
+            for err in exc.errors()
+            if err["loc"] and err["loc"][0] != "header"
+        ]
+        return JSONResponse({"detail": "Invalid request.", "errors": errors}, status_code=422)
+
+    # add_middleware wraps outward: the LAST one added is the outermost layer.
+    app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(CredentialQueryGuard)
+    app.add_middleware(ErrorShieldMiddleware)
     app.add_middleware(AccessLogMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.environment == "prod")
     app.include_router(health.router)
     app.include_router(gpu.router)
     app.include_router(chat.router)

@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # How long POST /api/gpu/start waits for sandbox creation before answering anyway.
     gpu_start_grace_seconds: float = 15.0
 
+    # Set TRUST_FORWARDED_FOR=true only behind a proxy that appends to X-Forwarded-For
+    # (Railway does). Otherwise a client could spoof it to dodge rate limits.
+    trust_forwarded_for: bool = False
+
     @property
     def docs_enabled(self) -> bool:
         return self.environment != "prod"

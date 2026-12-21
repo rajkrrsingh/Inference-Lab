@@ -1,11 +1,11 @@
 from typing import Annotated, Self
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
 from shopflow_ai.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
 from shopflow_ai.gpu.manager import LaunchState
-from shopflow_ai.security import Credentials, Manager, SandboxKey
+from shopflow_ai.security import Credentials, Manager, SandboxKey, rate_limit
 
 router = APIRouter(prefix="/api/gpu", tags=["gpu"])
 
@@ -55,7 +55,7 @@ def gpu_error_to_http(exc: GpuError) -> HTTPException:
     return HTTPException(status_code=code, detail=exc.message)
 
 
-@router.post("/start")
+@router.post("/start", dependencies=[Depends(rate_limit("gpu_start"))])
 async def start(creds: Credentials, manager: Manager) -> StartResponse:
     """Kick off a sandbox. Returns fast: sandbox_id may be null while the image builds."""
     try:
@@ -71,7 +71,7 @@ async def start(creds: Credentials, manager: Manager) -> StartResponse:
     )
 
 
-@router.get("/status")
+@router.get("/status", dependencies=[Depends(rate_limit("gpu_status"))])
 async def status(
     creds: Credentials,
     sandbox_key: SandboxKey,
@@ -91,7 +91,7 @@ async def status(
     )
 
 
-@router.post("/stop")
+@router.post("/stop", dependencies=[Depends(rate_limit("gpu_stop"))])
 async def stop(body: StopRequest, creds: Credentials, manager: Manager) -> StopResponse:
     try:
         await manager.stop(creds, body.launch_id, body.sandbox_id)

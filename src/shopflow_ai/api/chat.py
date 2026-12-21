@@ -2,7 +2,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from openai import AsyncOpenAI
 from pydantic import BaseModel
 from sse_starlette import EventSourceResponse
@@ -13,7 +13,7 @@ from shopflow_ai.chat.personas import PERSONAS
 from shopflow_ai.chat.schemas import ChatRequest
 from shopflow_ai.chat.stream import run_chat
 from shopflow_ai.gpu.errors import GpuError
-from shopflow_ai.security import Credentials, Manager, SandboxKey
+from shopflow_ai.security import Credentials, Manager, SandboxKey, rate_limit
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -34,7 +34,7 @@ async def personas() -> list[PersonaInfo]:
     ]
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[Depends(rate_limit("chat"))])
 async def chat(
     body: ChatRequest,
     creds: Credentials,
