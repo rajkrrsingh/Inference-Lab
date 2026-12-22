@@ -20,8 +20,8 @@ test:
 check: lint typecheck test
 
 audit:
-	uv export --no-dev --no-emit-project --no-hashes -o /tmp/shopflow-req.txt
-	uvx pip-audit -r /tmp/shopflow-req.txt --no-deps --disable-pip
+	uv export --no-dev --no-emit-project --no-hashes -o /tmp/inference-lab-req.txt
+	uvx pip-audit -r /tmp/inference-lab-req.txt --no-deps --disable-pip
 
 run:
 	uv run uvicorn main:app --reload

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from shopflow_ai import __version__
+from inference_lab import __version__
 
 router = APIRouter(tags=["ops"])
 

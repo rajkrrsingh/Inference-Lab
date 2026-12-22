@@ -3,9 +3,9 @@ from typing import Annotated, Self
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
-from shopflow_ai.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
-from shopflow_ai.gpu.manager import LaunchState
-from shopflow_ai.security import Credentials, Manager, SandboxKey, rate_limit
+from inference_lab.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
+from inference_lab.gpu.manager import LaunchState
+from inference_lab.security import Credentials, Manager, SandboxKey, rate_limit
 
 router = APIRouter(prefix="/api/gpu", tags=["gpu"])
 

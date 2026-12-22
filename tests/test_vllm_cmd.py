@@ -1,4 +1,4 @@
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL, LORA_MODULES, PORT, build_vllm_argv
+from inference_lab.gpu.vllm_cmd import BASE_MODEL, LORA_MODULES, PORT, build_vllm_argv
 
 
 def _value_after(argv: list[str], flag: str) -> str:

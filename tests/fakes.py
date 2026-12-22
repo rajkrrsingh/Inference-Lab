@@ -2,7 +2,7 @@
 
 import asyncio
 
-from shopflow_ai.gpu.credentials import ModalCredentials
+from inference_lab.gpu.credentials import ModalCredentials
 
 
 class FakeLauncher:

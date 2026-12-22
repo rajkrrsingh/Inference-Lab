@@ -11,11 +11,11 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from shopflow_ai.app import create_app
-from shopflow_ai.config import Settings
-from shopflow_ai.gpu.manager import GpuManager
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL
-from shopflow_ai.logging import configure_logging
+from inference_lab.app import create_app
+from inference_lab.config import Settings
+from inference_lab.gpu.manager import GpuManager
+from inference_lab.gpu.vllm_cmd import BASE_MODEL
+from inference_lab.logging import configure_logging
 from tests.fakes import FakeLauncher
 from tests.sse_helpers import text_response, tool_call_response
 

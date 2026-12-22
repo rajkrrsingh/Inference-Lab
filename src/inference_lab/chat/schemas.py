@@ -4,7 +4,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from shopflow_ai.chat.personas import PERSONAS
+from inference_lab.chat.personas import PERSONAS
 
 MAX_MESSAGES = 60
 MAX_CONTENT_CHARS = 6000

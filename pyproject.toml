@@ -1,5 +1,5 @@
 [project]
-name = "shopflow-ai"
+name = "inference-lab"
 version = "0.1.0"
 description = "Multi-persona e-commerce AI concierge: stateless FastAPI orchestrator over a bring-your-own Modal GPU."
 readme = "README.md"
@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
-shopflow-ai = "shopflow_ai:main"
+inference-lab = "inference_lab:main"
 
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13.0"]
@@ -58,7 +58,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 branch = true
-source = ["shopflow_ai"]
+source = ["inference_lab"]
 # Needs a real Modal account; covered by scripts/smoke_modal.py instead.
 omit = ["*/gpu/modal_launcher.py"]
 

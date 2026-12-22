@@ -7,8 +7,8 @@ We cannot run the tokenizer on the web tier (memory!), so we estimate conservati
 import json
 from typing import Any
 
-from shopflow_ai.chat.personas import Persona
-from shopflow_ai.gpu.vllm_cmd import MAX_MODEL_LEN
+from inference_lab.chat.personas import Persona
+from inference_lab.gpu.vllm_cmd import MAX_MODEL_LEN
 
 CHARS_PER_TOKEN = 3
 PER_MESSAGE_OVERHEAD = 6

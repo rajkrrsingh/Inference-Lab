@@ -6,8 +6,8 @@ its instructions. Prompts stay short because the whole context window is only 40
 
 from dataclasses import dataclass
 
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL
-from shopflow_ai.tools.catalog import INVENTORY
+from inference_lab.gpu.vllm_cmd import BASE_MODEL
+from inference_lab.tools.catalog import INVENTORY
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,19 +35,19 @@ _TOOL_RULES = (
 )
 
 _BASE_PROMPT = (
-    "You are the friendly greeter of ShopFlow, an online electronics store. Welcome customers, "
+    "You are the friendly greeter of a demo online electronics store. Welcome customers, "
     "answer general questions briefly, and help with orders and stock. "
     f"Catalog: {_catalog_line()}. {_TOOL_RULES}"
 )
 
 _ECOMMERCE_PROMPT = (
-    "You are ShopFlow's shopping assistant. Recommend products and help customers find their "
+    "You are the store's shopping assistant. Recommend products and help customers find their "
     "orders. Recommend only items from this catalog: "
     f"{_catalog_line()}. {_TOOL_RULES}"
 )
 
 _SUPPORT_PROMPT = (
-    "You are ShopFlow's customer support agent. Policy: returns accepted within 30 days of "
+    "You are the store's customer support agent. Policy: returns accepted within 30 days of "
     "delivery if the item is unused and in original packaging; refunds arrive in 5-7 business "
     "days; damaged or defective items are replaced or refunded free of charge. Never invent "
     "order details, amounts or policies that are not stated here; if unsure, say you will "

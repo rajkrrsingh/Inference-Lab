@@ -11,8 +11,8 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request
 
-from shopflow_ai.gpu.credentials import ModalCredentials
-from shopflow_ai.gpu.manager import GpuManager
+from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.manager import GpuManager
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{8,128}")
 _KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")

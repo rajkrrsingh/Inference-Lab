@@ -16,9 +16,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from shopflow_ai.gpu.credentials import ModalCredentials
-from shopflow_ai.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
-from shopflow_ai.gpu.launcher import GpuLauncher
+from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
+from inference_lab.gpu.launcher import GpuLauncher
 
 logger = logging.getLogger(__name__)
 

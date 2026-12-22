@@ -12,9 +12,9 @@ from contextlib import asynccontextmanager
 import modal
 import modal.exception
 
-from shopflow_ai.gpu.credentials import ModalCredentials
-from shopflow_ai.gpu.errors import GpuAuthError, GpuError, GpuNotFound
-from shopflow_ai.gpu.vllm_cmd import PORT, build_vllm_argv
+from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.errors import GpuAuthError, GpuError, GpuNotFound
+from inference_lab.gpu.vllm_cmd import PORT, build_vllm_argv
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 # a visitor's token ID into our stderr/Railway logs. Found in the first real smoke run.
 warnings.filterwarnings("ignore", category=modal.exception.ServerWarning)
 
-APP_NAME = "shopflow-ai"
-CACHE_VOLUME = "shopflow-hf-cache"
+APP_NAME = "inference-lab"
+CACHE_VOLUME = "inference-lab-hf-cache"
 HF_CACHE_DIR = "/root/.cache/huggingface"
 GPU_TYPE = "T4"
 IDLE_TIMEOUT_SECONDS = 300

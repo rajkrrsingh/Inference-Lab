@@ -1,6 +1,6 @@
 // The ONLY module that touches localStorage. The token is stored only if the user ticked
 // "Remember", under one key, and removed as soon as they untick it.
-const KEY = "shopflow.modal";
+const KEY = "inference_lab.modal";
 
 export function loadCredentials() {
   try {

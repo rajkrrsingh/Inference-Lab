@@ -7,10 +7,10 @@ import pytest
 import respx
 from openai import AsyncOpenAI
 
-from shopflow_ai.chat.personas import PERSONAS
-from shopflow_ai.chat.stream import SseEvent, run_chat
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL
-from shopflow_ai.tools.builtin import default_registry
+from inference_lab.chat.personas import PERSONAS
+from inference_lab.chat.stream import SseEvent, run_chat
+from inference_lab.gpu.vllm_cmd import BASE_MODEL
+from inference_lab.tools.builtin import default_registry
 from tests.sse_helpers import text_response, tool_call_response
 
 URL = "https://chat-test--8000.modal.host"

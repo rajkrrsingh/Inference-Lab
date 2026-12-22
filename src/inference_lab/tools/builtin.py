@@ -4,10 +4,10 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from shopflow_ai.tools.catalog import INVENTORY, ORDERS
-from shopflow_ai.tools.errors import NotFoundError
-from shopflow_ai.tools.models import Order, StockLevel
-from shopflow_ai.tools.registry import Tool, ToolRegistry, ToolResult
+from inference_lab.tools.catalog import INVENTORY, ORDERS
+from inference_lab.tools.errors import NotFoundError
+from inference_lab.tools.models import Order, StockLevel
+from inference_lab.tools.registry import Tool, ToolRegistry, ToolResult
 
 
 def _normalise(value: object) -> object:

@@ -5,11 +5,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from shopflow_ai.app import create_app
-from shopflow_ai.config import Settings
-from shopflow_ai.gpu.manager import GpuManager
-from shopflow_ai.middleware import MAX_BODY_BYTES
-from shopflow_ai.ratelimit import LIMITS, Limit, RateLimiter
+from inference_lab.app import create_app
+from inference_lab.config import Settings
+from inference_lab.gpu.manager import GpuManager
+from inference_lab.middleware import MAX_BODY_BYTES
+from inference_lab.ratelimit import LIMITS, Limit, RateLimiter
 from tests.fakes import FakeLauncher
 
 MODAL = {

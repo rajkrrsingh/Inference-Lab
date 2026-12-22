@@ -3,7 +3,7 @@ import warnings
 
 import modal.exception
 
-import shopflow_ai.gpu.modal_launcher as launcher_module
+import inference_lab.gpu.modal_launcher as launcher_module
 
 
 def test_modal_server_warnings_cannot_reach_logs() -> None:

@@ -12,7 +12,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-logger = logging.getLogger("shopflow.error")
+logger = logging.getLogger("inference_lab.error")
 
 MAX_BODY_BYTES = 512 * 1024
 

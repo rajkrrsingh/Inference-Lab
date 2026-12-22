@@ -11,7 +11,7 @@ import time
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-access_logger = logging.getLogger("shopflow.access")
+access_logger = logging.getLogger("inference_lab.access")
 
 
 def configure_logging(level: str = "INFO") -> None:

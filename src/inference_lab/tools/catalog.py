@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from types import MappingProxyType
 
-from shopflow_ai.tools.models import (
+from inference_lab.tools.models import (
     InventoryItem,
     Order,
     OrderLine,

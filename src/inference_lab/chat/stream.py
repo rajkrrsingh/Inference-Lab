@@ -19,9 +19,9 @@ from typing import Any, cast
 import openai
 from openai import AsyncOpenAI, omit
 
-from shopflow_ai.chat.metrics import StreamMetrics
-from shopflow_ai.chat.personas import Persona
-from shopflow_ai.tools.registry import ToolRegistry
+from inference_lab.chat.metrics import StreamMetrics
+from inference_lab.chat.personas import Persona
+from inference_lab.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 

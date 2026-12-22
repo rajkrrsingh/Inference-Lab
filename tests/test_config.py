@@ -1,6 +1,6 @@
 import pytest
 
-from shopflow_ai.config import Settings
+from inference_lab.config import Settings
 
 
 def test_no_credential_fields_exist() -> None:

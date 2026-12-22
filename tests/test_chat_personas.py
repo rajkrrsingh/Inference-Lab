@@ -1,6 +1,6 @@
-from shopflow_ai.chat.personas import PERSONAS
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL, LORA_MODULES
-from shopflow_ai.tools.catalog import INVENTORY
+from inference_lab.chat.personas import PERSONAS
+from inference_lab.gpu.vllm_cmd import BASE_MODEL, LORA_MODULES
+from inference_lab.tools.catalog import INVENTORY
 
 
 def test_personas_match_what_vllm_serves() -> None:

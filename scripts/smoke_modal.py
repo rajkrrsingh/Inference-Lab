@@ -22,12 +22,12 @@ import time
 import httpx
 from openai import AsyncOpenAI
 
-from shopflow_ai.config import Settings
-from shopflow_ai.gpu.credentials import ModalCredentials
-from shopflow_ai.gpu.manager import GpuManager, LaunchState
-from shopflow_ai.gpu.modal_launcher import ModalLauncher
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL
-from shopflow_ai.tools.builtin import default_registry
+from inference_lab.config import Settings
+from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.manager import GpuManager, LaunchState
+from inference_lab.gpu.modal_launcher import ModalLauncher
+from inference_lab.gpu.vllm_cmd import BASE_MODEL
+from inference_lab.tools.builtin import default_registry
 
 READY_TIMEOUT_S = 20 * 60
 
@@ -112,7 +112,7 @@ async def main() -> int:
             step("Tool calling on the base model: 3 variants to isolate the cause")
             registry = default_registry()
             system = (
-                "You are ShopFlow's store assistant. You MUST call a tool to answer questions "
+                "You are the store assistant. You MUST call a tool to answer questions "
                 "about orders (lookup_order) or stock (check_inventory). Never guess."
             )
             question = {"role": "user", "content": "Where is my order ORD-1001?"}

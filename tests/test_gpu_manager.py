@@ -5,9 +5,9 @@ import httpx
 import pytest
 import respx
 
-from shopflow_ai.gpu.credentials import ModalCredentials
-from shopflow_ai.gpu.errors import GpuAuthError, GpuError, GpuNotFound
-from shopflow_ai.gpu.manager import GpuManager, LaunchState
+from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.errors import GpuAuthError, GpuError, GpuNotFound
+from inference_lab.gpu.manager import GpuManager, LaunchState
 from tests.fakes import FakeLauncher
 
 TUNNEL = "https://fake--8000.modal.host"

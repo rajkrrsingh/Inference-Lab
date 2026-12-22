@@ -2,8 +2,8 @@ from decimal import Decimal
 
 import pytest
 
-from shopflow_ai.tools.catalog import INVENTORY, ORDERS
-from shopflow_ai.tools.models import OrderStatus
+from inference_lab.tools.catalog import INVENTORY, ORDERS
+from inference_lab.tools.models import OrderStatus
 
 
 def test_sample_orders_cover_every_status_we_demo() -> None:

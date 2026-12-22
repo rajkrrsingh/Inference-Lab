@@ -1,6 +1,6 @@
 import pytest
 
-from shopflow_ai.chat.metrics import StreamMetrics
+from inference_lab.chat.metrics import StreamMetrics
 
 
 class FakeClock:

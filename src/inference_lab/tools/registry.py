@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from shopflow_ai.tools.errors import ToolError
+from inference_lab.tools.errors import ToolError
 
 logger = logging.getLogger(__name__)
 

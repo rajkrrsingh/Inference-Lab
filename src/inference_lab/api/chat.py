@@ -7,13 +7,13 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 from sse_starlette import EventSourceResponse
 
-from shopflow_ai.api.gpu import gpu_error_to_http
-from shopflow_ai.chat.budget import ContextTooLongError, check_budget
-from shopflow_ai.chat.personas import PERSONAS
-from shopflow_ai.chat.schemas import ChatRequest
-from shopflow_ai.chat.stream import run_chat
-from shopflow_ai.gpu.errors import GpuError
-from shopflow_ai.security import Credentials, Manager, SandboxKey, rate_limit
+from inference_lab.api.gpu import gpu_error_to_http
+from inference_lab.chat.budget import ContextTooLongError, check_budget
+from inference_lab.chat.personas import PERSONAS
+from inference_lab.chat.schemas import ChatRequest
+from inference_lab.chat.stream import run_chat
+from inference_lab.gpu.errors import GpuError
+from inference_lab.security import Credentials, Manager, SandboxKey, rate_limit
 
 router = APIRouter(prefix="/api", tags=["chat"])
 

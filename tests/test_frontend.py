@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from shopflow_ai.app import STATIC_DIR, create_app
-from shopflow_ai.config import Settings
-from shopflow_ai.tools.catalog import INVENTORY, ORDERS
+from inference_lab.app import STATIC_DIR, create_app
+from inference_lab.config import Settings
+from inference_lab.tools.catalog import INVENTORY, ORDERS
 
 JS_FILES = sorted((STATIC_DIR / "js").glob("*.js"))
 
@@ -100,4 +100,4 @@ def test_polling_interval_matches_the_requirement() -> None:
 
 
 def test_static_dir_is_inside_the_package() -> None:
-    assert Path(STATIC_DIR).is_relative_to(Path(__file__).parent.parent / "src" / "shopflow_ai")
+    assert Path(STATIC_DIR).is_relative_to(Path(__file__).parent.parent / "src" / "inference_lab")

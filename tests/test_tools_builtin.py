@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from shopflow_ai.tools.builtin import default_registry
+from inference_lab.tools.builtin import default_registry
 
 
 def _run(name: str, args: str) -> tuple[bool, dict[str, Any], str]:

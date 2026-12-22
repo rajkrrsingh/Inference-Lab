@@ -11,17 +11,17 @@ from fastapi.testclient import TestClient
 from openai import AsyncOpenAI
 from pydantic import ValidationError
 
-from shopflow_ai.app import create_app
-from shopflow_ai.chat.personas import PERSONAS
-from shopflow_ai.chat.schemas import ChatMessage
-from shopflow_ai.chat.stream import run_chat
-from shopflow_ai.config import Settings
-from shopflow_ai.gpu import manager as manager_module
-from shopflow_ai.gpu.credentials import ModalCredentials
-from shopflow_ai.gpu.errors import GpuBusyError, GpuError, GpuNotFound
-from shopflow_ai.gpu.manager import GpuManager, LaunchState, validate_tunnel_url
-from shopflow_ai.gpu.vllm_cmd import BASE_MODEL
-from shopflow_ai.tools.builtin import default_registry
+from inference_lab.app import create_app
+from inference_lab.chat.personas import PERSONAS
+from inference_lab.chat.schemas import ChatMessage
+from inference_lab.chat.stream import run_chat
+from inference_lab.config import Settings
+from inference_lab.gpu import manager as manager_module
+from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.errors import GpuBusyError, GpuError, GpuNotFound
+from inference_lab.gpu.manager import GpuManager, LaunchState, validate_tunnel_url
+from inference_lab.gpu.vllm_cmd import BASE_MODEL
+from inference_lab.tools.builtin import default_registry
 from tests.fakes import FakeLauncher
 from tests.sse_helpers import sse_response, text_response, tool_call_response
 
@@ -57,7 +57,7 @@ def test_untrusted_tunnel_urls_are_rejected(url: str) -> None:
 
 
 def test_modal_tunnel_urls_are_accepted() -> None:
-    validate_tunnel_url("https://someone-shopflow--8000.modal.host")
+    validate_tunnel_url("https://someone-inference-lab--8000.modal.host")
 
 
 async def test_status_rejects_a_bad_tunnel_url_from_the_sdk(http: httpx.AsyncClient) -> None:

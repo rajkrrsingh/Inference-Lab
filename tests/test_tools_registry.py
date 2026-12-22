@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from shopflow_ai.tools.errors import NotFoundError
-from shopflow_ai.tools.registry import Tool, ToolRegistry, ToolResult
+from inference_lab.tools.errors import NotFoundError
+from inference_lab.tools.registry import Tool, ToolRegistry, ToolResult
 
 
 class EchoArgs(BaseModel):

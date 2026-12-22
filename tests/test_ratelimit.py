@@ -1,6 +1,6 @@
 import pytest
 
-from shopflow_ai.ratelimit import Limit, RateLimiter
+from inference_lab.ratelimit import Limit, RateLimiter
 
 
 class Clock:

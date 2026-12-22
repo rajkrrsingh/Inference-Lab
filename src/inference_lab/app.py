@@ -8,19 +8,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from shopflow_ai import __version__
-from shopflow_ai.api import chat, gpu, health
-from shopflow_ai.config import Settings, get_settings
-from shopflow_ai.gpu.manager import GpuManager
-from shopflow_ai.logging import AccessLogMiddleware
-from shopflow_ai.middleware import (
+from inference_lab import __version__
+from inference_lab.api import chat, gpu, health
+from inference_lab.config import Settings, get_settings
+from inference_lab.gpu.manager import GpuManager
+from inference_lab.logging import AccessLogMiddleware
+from inference_lab.middleware import (
     BodyLimitMiddleware,
     CredentialQueryGuard,
     ErrorShieldMiddleware,
     SecurityHeadersMiddleware,
 )
-from shopflow_ai.ratelimit import RateLimiter
-from shopflow_ai.tools.builtin import default_registry
+from inference_lab.ratelimit import RateLimiter
+from inference_lab.tools.builtin import default_registry
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -48,7 +48,7 @@ def create_app(
                 app.state.gpu_manager = gpu_manager
                 yield
                 return
-            from shopflow_ai.gpu.modal_launcher import ModalLauncher  # heavy import, prod only
+            from inference_lab.gpu.modal_launcher import ModalLauncher  # heavy import, prod only
 
             async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as http:
                 app.state.gpu_manager = GpuManager(
@@ -59,7 +59,7 @@ def create_app(
                 yield
 
     app = FastAPI(
-        title="ShopFlow AI",
+        title="Inference Lab",
         version=__version__,
         lifespan=lifespan,
         docs_url="/docs" if settings.docs_enabled else None,
