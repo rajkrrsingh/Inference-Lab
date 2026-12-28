@@ -15,6 +15,10 @@ pastes a Modal token into the browser, and the server never owns one.
 - **Metrics on every reply:** TTFT, TPS, latency, ITL and tokens, measured identically for both
   engines. Each reply is logged in a runs table with Re-run and Copy as CSV.
 
+![Home page: Modal token, engine, model and GPU on the left; chat in the middle; the runs table below](src/inference_lab/static/images/home-page.png)
+
+![Engine parameters: memory utilization, max model length, KV cache dtype, dtype, CUDA graph size, and FlashInfer](src/inference_lab/static/images/settings.png)
+
 ### Models and GPUs
 
 | Model | Notes |
