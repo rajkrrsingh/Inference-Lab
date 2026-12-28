@@ -30,14 +30,21 @@ async function json(res) {
 }
 
 export const getPersonas = () => fetch("/api/personas").then(json);
+export const getOptions = () => fetch("/api/options").then(json);
 
-export const startGpu = (creds) =>
-  fetch("/api/gpu/start", { method: "POST", headers: credHeaders(creds) }).then(json);
+// `config` = engine, model, GPU and whitelisted engine parameters. Contains no secrets.
+export const startGpu = (creds, config) =>
+  fetch("/api/gpu/start", {
+    method: "POST",
+    headers: { ...credHeaders(creds), "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  }).then(json);
 
-export function gpuStatus(creds, sandboxKey, { launchId, sandboxId }) {
+export function gpuStatus(creds, sandboxKey, { launchId, sandboxId, engine }) {
   const q = new URLSearchParams(); // only opaque ids go in the URL, never credentials
   if (launchId) q.set("launch_id", launchId);
   if (sandboxId) q.set("sandbox_id", sandboxId);
+  if (engine) q.set("engine", engine);
   return fetch(`/api/gpu/status?${q}`, {
     headers: { ...credHeaders(creds), "X-Sandbox-Key": sandboxKey },
   }).then(json);

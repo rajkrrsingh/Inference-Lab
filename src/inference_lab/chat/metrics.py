@@ -1,7 +1,13 @@
-"""Streaming latency metrics: TTFT, ITL and TPS. Pure logic with an injectable clock.
+"""Streaming latency metrics: TTFT, ITL, TPS and latency. Pure logic with an injectable clock.
 
-Definitions (all measured on the server, at the edge of the GPU stream):
-- TTFT: request start -> first streamed chunk (content OR tool-call delta) of the first round.
+The SAME code and clock measure every engine, at the edge of the GPU stream, using only what
+the OpenAI streaming format gives (chunk arrival times and the `usage` block). Nothing
+engine-specific is used, so vLLM and SGLang numbers for the same prompt are comparable.
+
+Definitions (all measured on the server):
+- TTFT: request start -> first VISIBLE chunk (content shown to the visitor, or a tool-call
+        delta). Text that is generated but discarded (JSON + tools mode) does not count.
+- Latency: request start -> last chunk of the last round (end to end, tool rounds included).
 - ITL:  mean gap between consecutive chunks, summed over rounds. Gaps are only counted *inside*
         a round, so tool execution and the second request's latency are excluded.
 - TPS:  tokens after the first token / generation time (last chunk - first chunk), per round.
@@ -19,6 +25,7 @@ class Metrics:
     tps: float | None
     completion_tokens: int
     total_ms: float
+    latency_ms: float | None = None
 
     def to_dict(self) -> dict[str, float | int | None]:
         def r(value: float | None, digits: int) -> float | None:
@@ -29,6 +36,7 @@ class Metrics:
             "itl_ms": r(self.itl_ms, 1),
             "tps": r(self.tps, 2),
             "completion_tokens": self.completion_tokens,
+            "latency_ms": r(self.latency_ms, 1),
             "total_ms": r(self.total_ms, 1),
         }
 
@@ -48,12 +56,15 @@ class StreamMetrics:
         self._clock = clock
         self._t0 = clock()
         self._rounds: list[_Round] = []
+        self._first_visible: float | None = None
 
     def begin_round(self) -> None:
         self._rounds.append(_Round())
 
-    def on_chunk(self) -> None:
+    def on_chunk(self, visible: bool = True) -> None:
         now = self._clock()
+        if visible and self._first_visible is None:
+            self._first_visible = now
         current = self._rounds[-1]
         if current.first is None:
             current.first = now
@@ -69,7 +80,10 @@ class StreamMetrics:
         if not active:
             return Metrics(None, None, None, 0, total_ms)
 
-        first_chunk_at = min(r.first for r in active if r.first is not None)
+        first_chunk_at = self._first_visible
+        if first_chunk_at is None:
+            first_chunk_at = min(r.first for r in active if r.first is not None)
+        last_chunk_at = max(r.last for r in active if r.last is not None)
         gen_seconds = sum((r.last or 0.0) - (r.first or 0.0) for r in active)
         gaps = sum(r.chunks - 1 for r in active)
         tokens = [r.tokens if r.tokens is not None else r.chunks for r in active]
@@ -83,4 +97,5 @@ class StreamMetrics:
             tps=tps,
             completion_tokens=sum(tokens),
             total_ms=total_ms,
+            latency_ms=(last_chunk_at - self._t0) * 1000,
         )

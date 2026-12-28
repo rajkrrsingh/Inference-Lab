@@ -26,6 +26,7 @@ def test_single_round_ttft_itl_tps() -> None:
     assert snap.itl_ms == pytest.approx(100)  # (0.8-0.5)/3 gaps
     assert snap.tps == pytest.approx(10)  # 3 tokens after the first / 0.3 s
     assert snap.completion_tokens == 4
+    assert snap.latency_ms == pytest.approx(800)  # last chunk, not when we stopped
     assert snap.total_ms == pytest.approx(1000)
 
 
@@ -93,5 +94,40 @@ def test_to_dict_is_json_friendly_and_rounded() -> None:
         clock.now = t
         m.on_chunk()
     data = m.snapshot().to_dict()
-    assert set(data) == {"ttft_ms", "itl_ms", "tps", "completion_tokens", "total_ms"}
+    assert set(data) == {
+        "ttft_ms",
+        "itl_ms",
+        "tps",
+        "completion_tokens",
+        "latency_ms",
+        "total_ms",
+    }
     assert data["ttft_ms"] == 123.4
+    assert data["latency_ms"] == 234.5
+
+
+def test_ttft_counts_only_visible_chunks_and_latency_spans_all_rounds() -> None:
+    """JSON + tools: a discarded draft is generated but never shown, so it is not TTFT."""
+    clock = FakeClock()
+    m = StreamMetrics(clock)
+    m.begin_round()  # hidden draft
+    for t in (0.2, 0.3):
+        clock.now = t
+        m.on_chunk(visible=False)
+    m.begin_round()  # the schema answer the visitor sees
+    for t in (1.0, 1.1, 1.2):
+        clock.now = t
+        m.on_chunk()
+    snap = m.snapshot()
+    assert snap.ttft_ms == pytest.approx(1000)
+    assert snap.latency_ms == pytest.approx(1200)
+    assert snap.completion_tokens == 5
+
+
+def test_ttft_falls_back_to_first_chunk_when_nothing_was_visible() -> None:
+    clock = FakeClock()
+    m = StreamMetrics(clock)
+    m.begin_round()
+    clock.now = 0.3
+    m.on_chunk(visible=False)
+    assert m.snapshot().ttft_ms == pytest.approx(300)

@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Inference Lab</title>
+  <link rel="preload" href="/static/fonts/figtree-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <header class="topbar">
     <h1>Inference Lab</h1>
-    <p class="tagline">Multi-persona store concierge &middot; inference runs on <strong>your</strong> Modal GPU</p>
+    <p class="tagline">vLLM vs SGLang, side by side &middot; inference runs on <strong>your</strong> Modal GPU</p>
   </header>
 
   <main class="layout">
@@ -29,15 +31,41 @@
           Stored in this browser's localStorage, unencrypted. Anyone with access to this
           browser profile can read it. Leave unchecked on shared computers.
         </p>
+
+        <fieldset class="engines">
+          <legend>Engine</legend>
+          <label class="check"><input type="radio" name="engine" id="engine-vllm" value="vllm" checked> vLLM</label>
+          <label class="check"><input type="radio" name="engine" id="engine-sglang" value="sglang"> SGLang</label>
+        </fieldset>
+
+        <label for="model">Model</label>
+        <select id="model"></select>
+        <input id="custom-model" type="text" autocomplete="off" spellcheck="false"
+               placeholder="owner/name on Hugging Face" maxlength="161" hidden>
+        <p id="model-note" class="hint"></p>
+
+        <label for="gpu">GPU</label>
+        <select id="gpu"></select>
+        <p id="gpu-note" class="hint"></p>
+
+        <details id="params-box" class="params">
+          <summary>Engine parameters</summary>
+          <div id="params"></div>
+          <button id="params-reset" type="button" class="small">Reset to defaults</button>
+        </details>
+
         <div class="row">
-          <button id="start" type="button" class="primary">Start GPU</button>
+          <button id="start" type="button">Warm up now</button>
           <button id="stop" type="button" class="danger" disabled>Stop GPU</button>
         </div>
         <p class="status"><span id="gpu-badge" class="badge stopped">Stopped</span>
           <span id="idle" class="idle" hidden></span></p>
         <p id="gpu-msg" class="hint" role="status"></p>
-        <p class="hint">First start downloads the model and takes about 5 minutes. Create a
-          token at modal.com &rarr; Settings &rarr; API Tokens.</p>
+        <p id="settings-changed" class="hint warn" hidden>Settings changed: the next message restarts the GPU.</p>
+        <p class="hint">The GPU starts by itself on your first message and stops after
+          <span id="idle-minutes">30</span> minutes without activity. A first start pulls the
+          engine image and the model, which takes several minutes. Create a token at
+          modal.com &rarr; Settings &rarr; API Tokens.</p>
       </section>
 
       <section class="card" aria-labelledby="samples-h">
@@ -60,22 +88,53 @@
       </section>
     </aside>
 
-    <section class="chat card" aria-labelledby="chat-h">
-      <div class="chat-head">
-        <h2 id="chat-h">2. Chat</h2>
-        <label for="persona" class="sr-only">Persona</label>
-        <select id="persona"></select>
-        <button id="new-chat" type="button">New chat</button>
-      </div>
-      <p id="persona-desc" class="hint"></p>
-      <div id="log" class="log" role="log" aria-live="polite"></div>
-      <form id="composer" class="composer" autocomplete="off">
-        <label for="input" class="sr-only">Message</label>
-        <textarea id="input" rows="2" maxlength="4000" placeholder="Start the GPU, wait for Ready, then ask something..." disabled></textarea>
-        <button id="send" type="submit" class="primary" disabled>Send</button>
-        <button id="cancel" type="button" hidden>Cancel</button>
-      </form>
-    </section>
+    <div class="main-col">
+      <section class="chat card" aria-labelledby="chat-h">
+        <div class="chat-head">
+          <h2 id="chat-h">2. Chat</h2>
+          <label for="persona" class="sr-only">Persona</label>
+          <select id="persona"></select>
+          <button id="new-chat" type="button">New chat</button>
+        </div>
+        <p id="persona-desc" class="hint"></p>
+        <div class="settings-bar">
+          <label class="check"><input id="opt-tools" type="checkbox" checked> Tool calls</label>
+          <label class="check"><input id="opt-json" type="checkbox"> JSON output</label>
+          <label class="check temp" for="opt-temp">Temperature
+            <input id="opt-temp" type="range" min="0" max="2" step="0.1" value="0.4">
+            <output id="opt-temp-value" for="opt-temp">0.4</output>
+          </label>
+        </div>
+        <div id="log" class="log" role="log" aria-live="polite"></div>
+        <form id="composer" class="composer" autocomplete="off">
+          <label for="input" class="sr-only">Message</label>
+          <textarea id="input" rows="2" maxlength="4000" placeholder="Ask about an order or a product…"></textarea>
+          <button id="send" type="submit" class="primary">Send</button>
+          <button id="cancel" type="button" hidden>Cancel</button>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="runs-h">
+        <div class="chat-head">
+          <h2 id="runs-h">3. Runs</h2>
+          <span class="hint grow">Same measurement for both engines. Switch the engine, then Re-run a prompt to compare.</span>
+          <button id="runs-csv" type="button" class="small">Copy as CSV</button>
+          <button id="runs-clear" type="button" class="small">Clear</button>
+        </div>
+        <div class="table-wrap">
+          <table id="runs">
+            <thead>
+              <tr>
+                <th>#</th><th>Engine</th><th>Model</th><th>GPU</th><th>Prompt</th>
+                <th>Settings</th><th>TTFT</th><th>TPS</th><th>Latency</th><th>Tokens</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="runs-body"></tbody>
+          </table>
+        </div>
+        <p id="runs-empty" class="hint">No runs yet. Each reply adds a row here.</p>
+      </section>
+    </div>
   </main>
 
   <script type="module" src="/static/js/main.js"></script>

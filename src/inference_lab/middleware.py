@@ -19,7 +19,8 @@ MAX_BODY_BYTES = 512 * 1024
 # Everything is same-origin and served by us: no CDNs, no inline code, no framing.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'none'"
 )
 _STATIC_HEADERS = {
     "X-Content-Type-Options": "nosniff",

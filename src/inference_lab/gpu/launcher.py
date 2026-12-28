@@ -1,6 +1,7 @@
 from typing import Protocol
 
 from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.engines import LaunchConfig
 
 
 class GpuLauncher(Protocol):
@@ -10,12 +11,14 @@ class GpuLauncher(Protocol):
     that are safe to show the visitor (no credentials).
     """
 
-    async def create_sandbox(self, creds: ModalCredentials, api_key: str) -> str:
+    async def create_sandbox(self, creds: ModalCredentials, api_key: str, cfg: LaunchConfig) -> str:
         """Create the sandbox and return its id. May take minutes on a cold image build."""
         ...
 
-    async def get_tunnel_url(self, creds: ModalCredentials, sandbox_id: str) -> str | None:
-        """HTTPS URL of the vLLM port, or None if the tunnel is not available (yet)."""
+    async def get_tunnel_url(
+        self, creds: ModalCredentials, sandbox_id: str, port: int
+    ) -> str | None:
+        """HTTPS URL of the engine's port, or None if the tunnel is not available (yet)."""
         ...
 
     async def is_finished(self, creds: ModalCredentials, sandbox_id: str) -> bool: ...

@@ -12,6 +12,7 @@ from inference_lab.chat.budget import ContextTooLongError, check_budget
 from inference_lab.chat.personas import PERSONAS
 from inference_lab.chat.schemas import ChatRequest
 from inference_lab.chat.stream import run_chat
+from inference_lab.gpu.engines import ENGINE_PORT
 from inference_lab.gpu.errors import GpuError
 from inference_lab.security import Credentials, Manager, SandboxKey, rate_limit
 
@@ -23,13 +24,22 @@ class PersonaInfo(BaseModel):
     label: str
     description: str
     experimental: bool
+    requires_lora: bool
+    temperature: float
 
 
 @router.get("/personas")
 async def personas() -> list[PersonaInfo]:
     """Dropdown contents. System prompts stay server-side."""
     return [
-        PersonaInfo(id=p.id, label=p.label, description=p.description, experimental=p.experimental)
+        PersonaInfo(
+            id=p.id,
+            label=p.label,
+            description=p.description,
+            experimental=p.experimental,
+            requires_lora=p.adapter is not None,
+            temperature=p.temperature,
+        )
         for p in PERSONAS.values()
     ]
 
@@ -42,18 +52,21 @@ async def chat(
     manager: Manager,
     request: Request,
 ) -> EventSourceResponse:
-    persona = PERSONAS[body.model]
+    persona = PERSONAS[body.persona]
     registry = request.app.state.tools
     history = [m.model_dump(exclude_none=True) for m in body.messages]
+    settings = body.settings
+    system = persona.prompt(tools=settings.tools, json_output=settings.json_output)
+    tools = registry.schemas() if settings.tools else []
 
     # Everything that can fail is checked BEFORE streaming starts, so failures are real
     # HTTP statuses rather than errors buried in a 200 stream.
     try:
-        check_budget(persona, history, registry.schemas())
+        check_budget(persona, history, tools, body.context_len, system)
     except ContextTooLongError:
         raise HTTPException(413, "Conversation too long. Start a new chat.") from None
     try:
-        url = await manager.tunnel_url(creds, body.sandbox_id)
+        url = await manager.tunnel_url(creds, body.sandbox_id, ENGINE_PORT[body.engine])
     except GpuError as exc:
         raise gpu_error_to_http(exc) from None
 
@@ -66,9 +79,28 @@ async def chat(
         max_retries=0,
     )
 
+    labels = {
+        "engine": body.engine,
+        "model": body.model,
+        "gpu": body.gpu,
+        "persona": body.persona,
+        "tools": settings.tools,
+        "json_output": settings.json_output,
+        "temperature": persona.temperature
+        if settings.temperature is None
+        else settings.temperature,
+    }
+
     async def events() -> AsyncIterator[dict[str, str]]:
         async for ev in run_chat(
-            client=client, persona=persona, history=history, registry=registry
+            client=client,
+            persona=persona,
+            history=history,
+            registry=registry,
+            settings=settings,
+            engine=body.engine,
+            model=body.model,
+            labels=labels,
         ):
             yield {"event": ev.event, "data": json.dumps(ev.data)}
 

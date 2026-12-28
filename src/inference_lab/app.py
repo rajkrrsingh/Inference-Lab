@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from inference_lab import __version__
-from inference_lab.api import chat, gpu, health
+from inference_lab.api import chat, gpu, health, options
 from inference_lab.config import Settings, get_settings
 from inference_lab.gpu.manager import GpuManager
 from inference_lab.logging import AccessLogMiddleware
@@ -52,7 +52,12 @@ def create_app(
 
             async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as http:
                 app.state.gpu_manager = GpuManager(
-                    ModalLauncher(settings.vllm_version),
+                    ModalLauncher(
+                        settings.vllm_version,
+                        settings.sglang_version,
+                        idle_timeout=settings.gpu_idle_timeout_seconds,
+                        max_lifetime=settings.gpu_max_lifetime_seconds,
+                    ),
                     http,
                     start_grace=settings.gpu_start_grace_seconds,
                 )
@@ -68,6 +73,7 @@ def create_app(
     )
     app.state.limiter = limiter or RateLimiter()
     app.state.trust_forwarded_for = settings.trust_forwarded_for
+    app.state.idle_timeout_seconds = settings.gpu_idle_timeout_seconds
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -89,6 +95,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(gpu.router)
     app.include_router(chat.router)
+    app.include_router(options.router)
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:

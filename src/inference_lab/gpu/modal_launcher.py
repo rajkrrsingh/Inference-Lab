@@ -13,8 +13,8 @@ import modal
 import modal.exception
 
 from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.engines import LaunchConfig, build_argv, build_env
 from inference_lab.gpu.errors import GpuAuthError, GpuError, GpuNotFound
-from inference_lab.gpu.vllm_cmd import PORT, build_vllm_argv
 
 logger = logging.getLogger(__name__)
 
@@ -26,22 +26,32 @@ warnings.filterwarnings("ignore", category=modal.exception.ServerWarning)
 APP_NAME = "inference-lab"
 CACHE_VOLUME = "inference-lab-hf-cache"
 HF_CACHE_DIR = "/root/.cache/huggingface"
-GPU_TYPE = "T4"
-IDLE_TIMEOUT_SECONDS = 300
-MAX_LIFETIME_SECONDS = 3600
+IDLE_TIMEOUT_SECONDS = 1800
+MAX_LIFETIME_SECONDS = 4 * 3600
 
 
 class ModalLauncher:
-    def __init__(self, vllm_version: str) -> None:
+    def __init__(
+        self,
+        vllm_version: str,
+        sglang_version: str = "0.6.4",
+        *,
+        idle_timeout: int = IDLE_TIMEOUT_SECONDS,
+        max_lifetime: int = MAX_LIFETIME_SECONDS,
+    ) -> None:
         self._vllm_version = vllm_version
+        self._sglang_version = sglang_version
+        self._idle_timeout = idle_timeout
+        self._max_lifetime = max_lifetime
 
-    def _image(self) -> modal.Image:
-        # Built once in the visitor's account, then cached by Modal (first start is slow).
-        return (
-            modal.Image.debian_slim(python_version="3.12")
-            .uv_pip_install(f"vllm=={self._vllm_version}")
-            .env({"HF_HOME": HF_CACHE_DIR})
-        )
+    def _image(self, cfg: LaunchConfig) -> modal.Image:
+        # The engines' official images ship CUDA, nvcc and ninja, which FlashInfer needs to
+        # JIT-compile its kernels. Pulled once into the visitor's account, then cached.
+        if cfg.engine == "vllm":
+            ref = f"vllm/vllm-openai:v{self._vllm_version}"
+        else:
+            ref = f"lmsysorg/sglang:v{self._sglang_version}"
+        return modal.Image.from_registry(ref).entrypoint([]).env({"HF_HOME": HF_CACHE_DIR})
 
     @asynccontextmanager
     async def _session(self, creds: ModalCredentials) -> AsyncIterator[modal.Client]:
@@ -61,25 +71,27 @@ class ModalLauncher:
             if client is not None:
                 await client.close.aio()
 
-    async def create_sandbox(self, creds: ModalCredentials, api_key: str) -> str:
+    async def create_sandbox(self, creds: ModalCredentials, api_key: str, cfg: LaunchConfig) -> str:
         async with self._session(creds) as client:
             app = await modal.App.lookup.aio(APP_NAME, create_if_missing=True, client=client)
             volume = modal.Volume.from_name(CACHE_VOLUME, create_if_missing=True, client=client)
             sandbox = await modal.Sandbox.create.aio(
-                *build_vllm_argv(),
+                *build_argv(cfg, api_key),
                 app=app,
-                image=self._image(),
-                gpu=GPU_TYPE,
-                encrypted_ports=[PORT],
-                idle_timeout=IDLE_TIMEOUT_SECONDS,
-                timeout=MAX_LIFETIME_SECONDS,
-                env={"VLLM_API_KEY": api_key},
+                image=self._image(cfg),
+                gpu=cfg.gpu,
+                encrypted_ports=[cfg.port],
+                idle_timeout=self._idle_timeout,
+                timeout=self._max_lifetime,
+                env=dict[str, str | None](build_env(cfg, api_key)),
                 volumes={HF_CACHE_DIR: volume},
                 client=client,
             )
             return str(sandbox.object_id)
 
-    async def get_tunnel_url(self, creds: ModalCredentials, sandbox_id: str) -> str | None:
+    async def get_tunnel_url(
+        self, creds: ModalCredentials, sandbox_id: str, port: int
+    ) -> str | None:
         async with self._session(creds) as client:
             sandbox = modal.Sandbox.from_id(sandbox_id, client=client)
             try:
@@ -87,7 +99,7 @@ class ModalLauncher:
                 tunnels = await sandbox.tunnels.aio(timeout=5)
             except (modal.exception.TimeoutError, modal.exception.SandboxTerminatedError):
                 return None
-            tunnel = tunnels.get(PORT)
+            tunnel = tunnels.get(port)
             return str(tunnel.url) if tunnel else None
 
     async def is_finished(self, creds: ModalCredentials, sandbox_id: str) -> bool:

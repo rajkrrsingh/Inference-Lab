@@ -96,8 +96,79 @@ def test_sample_ids_in_the_ui_match_the_real_catalog() -> None:
 
 def test_polling_interval_matches_the_requirement() -> None:
     assert "POLL_MS = 3000" in _js("gpu.js")
-    assert "IDLE_SECONDS = 300" in _js("main.js")
+    main = _js("main.js")
+    # the idle auto-stop comes from the server (one source of truth), and it really stops
+    assert "IDLE_SECONDS = options.idle_timeout_seconds" in main
+    assert "gpu.stop(" in main
+
+
+def test_idle_timeout_is_thirty_minutes_and_exposed_to_the_ui(client: TestClient) -> None:
+    body = client.get("/api/options").json()
+    assert body["idle_timeout_seconds"] == 1800
+    assert body["default_engine"] == "vllm"
+    assert body["default_gpu"] == "T4"
+    assert body["default_model"] == "Qwen/Qwen2.5-1.5B-Instruct"
+    assert set(body["params"]) == {"vllm", "sglang"}
+
+
+REQUIRED_IDS = [
+    "token-id",
+    "token-secret",
+    "engine-vllm",
+    "engine-sglang",
+    "model",
+    "custom-model",
+    "gpu",
+    "gpu-note",
+    "params",
+    "params-reset",
+    "start",
+    "stop",
+    "gpu-badge",
+    "idle",
+    "settings-changed",
+    "persona",
+    "new-chat",
+    "opt-tools",
+    "opt-json",
+    "opt-temp",
+    "opt-temp-value",
+    "log",
+    "composer",
+    "input",
+    "send",
+    "cancel",
+    "runs",
+    "runs-body",
+    "runs-empty",
+    "runs-csv",
+    "runs-clear",
+]
+
+
+def test_every_element_the_scripts_look_up_exists() -> None:
+    html = (STATIC_DIR / "index.html").read_text()
+    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    for needed in REQUIRED_IDS:
+        assert needed in ids, needed
+    looked_up = set()
+    for path in JS_FILES:
+        looked_up |= set(re.findall(r'(?:\$|getElementById)\("([^"]+)"\)', path.read_text()))
+    assert looked_up <= ids, looked_up - ids
 
 
 def test_static_dir_is_inside_the_package() -> None:
     assert Path(STATIC_DIR).is_relative_to(Path(__file__).parent.parent / "src" / "inference_lab")
+
+
+def test_fonts_are_self_hosted_open_source_and_allowed_by_the_csp(client: TestClient) -> None:
+    css = (STATIC_DIR / "app.css").read_text()
+    urls = re.findall(r"url\(\"?([^)\"]+)", css)
+    assert urls
+    for url in urls:
+        assert url.startswith("/static/fonts/"), url  # no third-party font hosts
+        response = client.get(url)
+        assert response.status_code == 200, url
+        assert response.content[:4] == b"wOF2"
+    assert "SIL OPEN FONT LICENSE" in (STATIC_DIR / "fonts" / "OFL.txt").read_text()
+    assert "font-src 'self'" in client.get("/").headers["content-security-policy"]

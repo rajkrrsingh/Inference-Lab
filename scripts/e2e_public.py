@@ -1,9 +1,10 @@
 """End-to-end check of a DEPLOYED Inference Lab against your own Modal account.
 
     export MODAL_TOKEN_ID=...  MODAL_TOKEN_SECRET=...   # in YOUR shell only
-    uv run python scripts/e2e_public.py https://<your-app>.up.railway.app
+    uv run python scripts/e2e_public.py https://<your-app>.up.railway.app [vllm|sglang]
 
-Starts a real GPU (billed to your Modal account), chats with every persona, then stops it.
+Starts a real GPU (billed to your Modal account) with the default model on a T4, chats with
+every persona plus one JSON-output reply, then stops it.
 Never prints credentials. The sandbox is always stopped in `finally`.
 """
 
@@ -14,22 +15,35 @@ import time
 
 import httpx
 
+ENGINES = ("vllm", "sglang")
 POLL_SECONDS = 3
-READY_TIMEOUT = 15 * 60
-PROMPTS = {
-    "Qwen/Qwen2.5-1.5B-Instruct": "Where is my order ORD-1004?",
-    "ecommerce": "Is PHN-100 in stock?",
-    "support": "What is your return policy?",
-}
+READY_TIMEOUT = 25 * 60
+MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+CASES = [  # (label, persona, settings, prompt)
+    ("base+tools", "base", {"tools": True}, "Where is my order ORD-1004?"),
+    ("ecommerce", "ecommerce", {"tools": True}, "Is PHN-100 in stock?"),
+    ("support", "support", {"tools": True}, "What is your return policy?"),
+    ("base+json", "base", {"tools": True, "json_output": True}, "Where is ORD-1001?"),
+]
 
 
 def chat(
-    client: httpx.Client, base: str, headers: dict[str, str], sandbox_id: str, model: str
+    client: httpx.Client,
+    base: str,
+    headers: dict[str, str],
+    sandbox_id: str,
+    engine: str,
+    case: tuple[str, str, dict, str],
 ) -> dict:
+    _, persona, settings, prompt = case
     body = {
-        "model": model,
+        "persona": persona,
+        "engine": engine,
+        "model": MODEL,
+        "gpu": "T4",
+        "settings": settings,
         "sandbox_id": sandbox_id,
-        "messages": [{"role": "user", "content": PROMPTS[model]}],
+        "messages": [{"role": "user", "content": prompt}],
     }
     seen: dict = {"text": "", "tools": [], "metrics": None, "error": None}
     with client.stream("POST", f"{base}/api/chat", json=body, headers=headers, timeout=120) as r:
@@ -54,10 +68,11 @@ def chat(
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ENGINES):
         print(__doc__)
         return 2
     base = sys.argv[1].rstrip("/")
+    engine = sys.argv[2] if len(sys.argv) == 3 else "vllm"
     token_id, token_secret = os.environ.get("MODAL_TOKEN_ID"), os.environ.get("MODAL_TOKEN_SECRET")
     if not (token_id and token_secret):
         print("Set MODAL_TOKEN_ID and MODAL_TOKEN_SECRET in your shell first.")
@@ -73,7 +88,8 @@ def main() -> int:
     if health.status_code != 200 or "script-src 'self'" not in csp:
         failures.append("health/CSP")
 
-    start = client.post(f"{base}/api/gpu/start", headers=creds)
+    config = {"engine": engine, "model": MODEL, "gpu": "T4"}
+    start = client.post(f"{base}/api/gpu/start", headers=creds, json=config)
     print("start:", start.status_code)
     if start.status_code != 200:
         print(start.text)
@@ -89,22 +105,28 @@ def main() -> int:
                 print("GPU did not become ready:", state)
                 return 1
             time.sleep(POLL_SECONDS)
-            q = {"launch_id": launch_id}
+            q = {"launch_id": launch_id, "engine": engine}
             if sandbox_id:
                 q["sandbox_id"] = sandbox_id
             status = client.get(f"{base}/api/gpu/status", params=q, headers=full).json()
             state, sandbox_id = status["state"], status.get("sandbox_id") or sandbox_id
-            print(f"  state={state}", flush=True)
+            print(f"  state={state} phase={status.get('phase')}", flush=True)
         print("READY")
 
-        for model in PROMPTS:
-            result = chat(client, base, full, sandbox_id, model)
-            print(f"\n[{model}] {PROMPTS[model]}")
+        for case in CASES:
+            label, prompt = case[0], case[3]
+            result = chat(client, base, full, sandbox_id, engine, case)
+            print(f"\n[{label}] {prompt}")
             print("  tools:", result["tools"] or "none")
             print("  reply:", result["text"][:200].replace("\n", " "))
             print("  metrics:", result["metrics"])
             if result["error"] or not result["text"]:
-                failures.append(f"chat:{model}")
+                failures.append(f"chat:{label}")
+            elif case[2].get("json_output"):
+                try:
+                    json.loads(result["text"])
+                except ValueError:
+                    failures.append(f"chat:{label} reply is not JSON")
     finally:
         stop = client.post(
             f"{base}/api/gpu/stop",

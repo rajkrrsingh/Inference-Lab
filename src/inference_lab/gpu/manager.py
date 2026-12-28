@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.engines import ENGINE_PORT, LaunchConfig
 from inference_lab.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
 from inference_lab.gpu.launcher import GpuLauncher
 
@@ -32,6 +33,14 @@ def validate_tunnel_url(url: str) -> None:
     host = parts.hostname or ""
     if parts.scheme != "https" or not host.endswith(TUNNEL_HOST_SUFFIX):
         raise GpuError("The GPU tunnel address was not recognised.")
+
+
+class LaunchPhase(StrEnum):
+    """Finer-grained progress while STARTING, for the UI."""
+
+    CREATING = "creating"  # sandbox / image being created
+    LOADING = "loading"  # sandbox running, engine downloading or loading the model
+    READY = "ready"
 
 
 class LaunchState(StrEnum):
@@ -56,10 +65,13 @@ class StatusResult:
     sandbox_id: str | None = None
     error: str | None = None
     models: list[str] = field(default_factory=list)
+    phase: LaunchPhase | None = None
+    config: LaunchConfig | None = None
 
 
 @dataclass
 class _Launch:
+    config: LaunchConfig = field(default_factory=LaunchConfig)
     created_at: float = field(default_factory=time.monotonic)
     sandbox_id: str | None = None
     error: str | None = None
@@ -89,18 +101,21 @@ class GpuManager:
         self._start_grace = start_grace
         self._max_launches = max_launches
         self._launches: dict[str, _Launch] = {}
-        self._tunnels: dict[str, str] = {}  # sandbox_id -> tunnel URL (public, non-secret)
+        # (sandbox_id, port) -> tunnel URL (public, non-secret)
+        self._tunnels: dict[tuple[str, int], str] = {}
 
     # -- start ----------------------------------------------------------------------------
 
-    async def start(self, creds: ModalCredentials) -> StartResult:
+    async def start(
+        self, creds: ModalCredentials, config: LaunchConfig | None = None
+    ) -> StartResult:
         self._purge_stale()
         if len(self._launches) >= self._max_launches:
             raise GpuBusyError("The server is busy. Please try again shortly.")
 
         launch_id = secrets.token_urlsafe(16)
         sandbox_key = secrets.token_urlsafe(32)
-        launch = _Launch()
+        launch = _Launch(config=config or LaunchConfig())
         self._launches[launch_id] = launch
         # The task is stored on the record so it is not garbage-collected mid-flight.
         launch.task = asyncio.create_task(self._create(launch, creds, sandbox_key))
@@ -117,7 +132,7 @@ class GpuManager:
 
     async def _create(self, launch: _Launch, creds: ModalCredentials, sandbox_key: str) -> None:
         try:
-            sandbox_id = await self._launcher.create_sandbox(creds, sandbox_key)
+            sandbox_id = await self._launcher.create_sandbox(creds, sandbox_key, launch.config)
         except GpuAuthError as exc:
             launch.error = exc.message
             launch.auth_failed = True
@@ -146,45 +161,64 @@ class GpuManager:
         sandbox_key: str,
         launch_id: str | None,
         sandbox_id: str | None,
+        engine: str = "vllm",
     ) -> StatusResult:
         launch = self._launches.get(launch_id) if launch_id else None
         if launch is None and sandbox_id is None:
             raise GpuNotFound("Unknown GPU session. Start a new one.")
+        config = launch.config if launch else None
         if launch is not None and launch.error:
-            return StatusResult(LaunchState.FAILED, launch.sandbox_id, launch.error)
+            return StatusResult(LaunchState.FAILED, launch.sandbox_id, launch.error, config=config)
 
         sid = (launch.sandbox_id if launch else None) or sandbox_id
-        if sid is None:
-            return StatusResult(LaunchState.STARTING)  # sandbox still being created
+        if sid is None:  # sandbox still being created
+            return StatusResult(LaunchState.STARTING, phase=LaunchPhase.CREATING, config=config)
+        # The launch record knows the engine; after a server restart the browser tells us.
+        port = config.port if config else ENGINE_PORT.get(engine, ENGINE_PORT["vllm"])
 
-        url = self._tunnels.get(sid)
+        url = self._tunnels.get((sid, port))
         if url is None:
-            url = await self._launcher.get_tunnel_url(creds, sid)
+            url = await self._launcher.get_tunnel_url(creds, sid, port)
             if url:
                 validate_tunnel_url(url)
-                self._tunnels[sid] = url
+                self._tunnels[(sid, port)] = url
         if url:
             probe = await self._probe(url, sandbox_key)
             if probe.ready:
-                return StatusResult(LaunchState.READY, sid, models=probe.models)
+                return StatusResult(
+                    LaunchState.READY,
+                    sid,
+                    models=probe.models,
+                    phase=LaunchPhase.READY,
+                    config=config,
+                )
             if probe.unauthorized:
-                return StatusResult(LaunchState.FAILED, sid, "The GPU server rejected the key.")
+                return StatusResult(
+                    LaunchState.FAILED, sid, "The GPU server rejected the key.", config=config
+                )
 
         if await self._launcher.is_finished(creds, sid):
-            self._tunnels.pop(sid, None)
-            return StatusResult(LaunchState.TERMINATED, sid)
-        return StatusResult(LaunchState.STARTING, sid)
+            self._forget_tunnels(sid)
+            return StatusResult(LaunchState.TERMINATED, sid, config=config)
+        phase = LaunchPhase.LOADING if url else LaunchPhase.CREATING
+        return StatusResult(LaunchState.STARTING, sid, phase=phase, config=config)
 
-    async def tunnel_url(self, creds: ModalCredentials, sandbox_id: str) -> str:
+    async def tunnel_url(
+        self, creds: ModalCredentials, sandbox_id: str, port: int = ENGINE_PORT["vllm"]
+    ) -> str:
         """The validated tunnel URL for a sandbox. The browser never supplies a URL."""
-        url = self._tunnels.get(sandbox_id)
+        url = self._tunnels.get((sandbox_id, port))
         if url is None:
-            url = await self._launcher.get_tunnel_url(creds, sandbox_id)
+            url = await self._launcher.get_tunnel_url(creds, sandbox_id, port)
             if url is None:
                 raise GpuNotFound("The GPU is not ready. Start it and wait for Ready.")
             validate_tunnel_url(url)
-            self._tunnels[sandbox_id] = url
+            self._tunnels[(sandbox_id, port)] = url
         return url
+
+    def _forget_tunnels(self, sandbox_id: str) -> None:
+        for key in [k for k in self._tunnels if k[0] == sandbox_id]:
+            del self._tunnels[key]
 
     async def _probe(self, tunnel_url: str, sandbox_key: str) -> _Probe:
         try:
@@ -214,7 +248,7 @@ class GpuManager:
             launch.stop_requested = True  # honoured by _create if it is still running
         sid = (launch.sandbox_id if launch else None) or sandbox_id
         if sid is not None:
-            self._tunnels.pop(sid, None)
+            self._forget_tunnels(sid)
             await self._launcher.terminate(creds, sid)
         elif launch is None:
             raise GpuNotFound("Unknown GPU session. Nothing to stop.")

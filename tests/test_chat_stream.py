@@ -7,9 +7,11 @@ import pytest
 import respx
 from openai import AsyncOpenAI
 
+from inference_lab.chat.json_schema import RESPONSE_FORMAT
 from inference_lab.chat.personas import PERSONAS
+from inference_lab.chat.schemas import ChatSettings
 from inference_lab.chat.stream import SseEvent, run_chat
-from inference_lab.gpu.vllm_cmd import BASE_MODEL
+from inference_lab.gpu.engines import BASE_MODEL
 from inference_lab.tools.builtin import default_registry
 from tests.sse_helpers import text_response, tool_call_response
 
@@ -29,15 +31,17 @@ async def client() -> AsyncIterator[AsyncOpenAI]:
 async def _run(
     client: AsyncOpenAI,
     history: list[dict[str, Any]] | None = None,
-    model: str = BASE_MODEL,
+    persona: str = "base",
+    **kwargs: Any,
 ) -> list[SseEvent]:
     return [
         e
         async for e in run_chat(
             client=client,
-            persona=PERSONAS[model],
+            persona=PERSONAS[persona],
             history=history or [USER],
             registry=default_registry(),
+            **kwargs,
         )
     ]
 
@@ -76,17 +80,17 @@ async def test_request_to_vllm_has_persona_prompt_tools_streaming_and_usage(
     assert body["stream_options"] == {"include_usage": True}
     assert body["messages"][0] == {
         "role": "system",
-        "content": PERSONAS[BASE_MODEL].system_prompt,
+        "content": PERSONAS["base"].system_prompt,
     }
     assert [t["function"]["name"] for t in body["tools"]] == ["lookup_order", "check_inventory"]
-    assert body["max_tokens"] == PERSONAS[BASE_MODEL].max_tokens
+    assert body["max_tokens"] == PERSONAS["base"].max_tokens
 
 
 async def test_adapter_personas_get_repetition_penalty(
     client: AsyncOpenAI, respx_mock: respx.MockRouter
 ) -> None:
     route = respx_mock.post(ENDPOINT).mock(return_value=text_response("hi"))
-    await _run(client, model="support")
+    await _run(client, persona="support")
     body = _body(route, 0)
     assert body["model"] == "support"
     assert body["repetition_penalty"] == PERSONAS["support"].repetition_penalty
@@ -205,3 +209,125 @@ async def test_unreachable_gpu_is_reported_not_raised(
     events = await _run(client)
     assert events[0].data["code"] == "gpu_unreachable"
     assert _names(events) == ["error", "done"]
+
+
+# --- engines, settings and JSON mode -------------------------------------------------------
+
+
+async def test_sglang_picks_the_adapter_with_lora_path(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response("hi"))
+    await _run(client, persona="support", engine="sglang")
+    body = _body(route, 0)
+    assert body["model"] == BASE_MODEL
+    assert body["lora_path"] == "support"
+
+
+async def test_qwen3_models_turn_thinking_off(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response("hi"))
+    await _run(client, engine="sglang", model="Qwen/Qwen3-4B")
+    body = _body(route, 0)
+    assert body["model"] == "Qwen/Qwen3-4B"
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "lora_path" not in body
+
+
+async def test_base_persona_on_qwen25_sends_no_extras(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response("hi"))
+    await _run(client)
+    body = _body(route, 0)
+    for key in ("chat_template_kwargs", "lora_path", "repetition_penalty", "response_format"):
+        assert key not in body
+
+
+async def test_temperature_setting_overrides_the_persona_default(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response("hi"))
+    await _run(client, settings=ChatSettings(temperature=1.3))
+    assert _body(route, 0)["temperature"] == 1.3
+
+
+async def test_tools_off_sends_no_tools_and_a_prompt_without_them(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response("Can't look that up."))
+    events = await _run(client, settings=ChatSettings(tools=False))
+    body = _body(route, 0)
+    assert "tools" not in body
+    assert "lookup_order" not in body["messages"][0]["content"]
+    assert route.call_count == 1
+    assert _names(events)[-1] == "done"
+
+
+async def test_tools_off_ignores_a_tool_call_the_model_makes_anyway(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(
+        return_value=tool_call_response("lookup_order", ['{"order_id": "ORD-1001"}'])
+    )
+    events = await _run(client, settings=ChatSettings(tools=False))
+    assert route.call_count == 1
+    assert "tool" not in _names(events)
+
+
+async def test_json_mode_without_tools_enforces_the_schema(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response('{"answer"', ': "hi"}'))
+    events = await _run(client, settings=ChatSettings(tools=False, json_output=True))
+    body = _body(route, 0)
+    assert body["response_format"] == RESPONSE_FORMAT
+    assert "JSON object" in body["messages"][0]["content"]
+    assert [e.data["text"] for e in events if e.event == "token"] == ['{"answer"', ': "hi"}']
+
+
+async def test_json_with_tools_runs_the_tool_then_answers_with_the_schema(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT)
+    route.side_effect = [
+        tool_call_response("lookup_order", ['{"order_id": "ORD-1001"}']),
+        text_response('{"answer": "shipped"}'),
+    ]
+    events = await _run(client, settings=ChatSettings(json_output=True))
+    first, second = _body(route, 0), _body(route, 1)
+    assert "tools" in first
+    assert "response_format" not in first  # tools and a forced schema do not mix
+    assert "tools" not in second
+    assert second["response_format"] == RESPONSE_FORMAT
+    assert _names(events) == ["tool", "token", "messages", "metrics", "done"]
+
+
+async def test_json_with_tools_discards_an_unchecked_text_draft(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT)
+    route.side_effect = [
+        text_response("plain DRAFT text"),
+        text_response('{"answer": "hello"}'),
+    ]
+    events = await _run(client, settings=ChatSettings(json_output=True))
+    assert route.call_count == 2
+    assert _body(route, 1)["response_format"] == RESPONSE_FORMAT
+    tokens = [e.data["text"] for e in events if e.event == "token"]
+    assert tokens == ['{"answer": "hello"}']
+    new = next(e for e in events if e.event == "messages").data["messages"]
+    assert new == [{"role": "assistant", "content": '{"answer": "hello"}'}]
+    assert "DRAFT" not in json.dumps([e.data for e in events])
+
+
+async def test_metrics_event_carries_the_labels(
+    client: AsyncOpenAI, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.post(ENDPOINT).mock(return_value=text_response("hi"))
+    events = await _run(client, labels={"engine": "sglang", "gpu": "L4"})
+    metrics = next(e for e in events if e.event == "metrics").data
+    assert metrics["engine"] == "sglang"
+    assert metrics["gpu"] == "L4"
+    assert metrics["latency_ms"] is not None

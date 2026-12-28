@@ -6,8 +6,9 @@ import pytest
 import respx
 
 from inference_lab.gpu.credentials import ModalCredentials
+from inference_lab.gpu.engines import LaunchConfig
 from inference_lab.gpu.errors import GpuAuthError, GpuError, GpuNotFound
-from inference_lab.gpu.manager import GpuManager, LaunchState
+from inference_lab.gpu.manager import GpuManager, LaunchPhase, LaunchState
 from tests.fakes import FakeLauncher
 
 TUNNEL = "https://fake--8000.modal.host"
@@ -201,3 +202,61 @@ async def test_stop_by_sandbox_id_only(manager: GpuManager, launcher: FakeLaunch
 async def test_stop_with_nothing_to_stop_is_not_found(manager: GpuManager) -> None:
     with pytest.raises(GpuNotFound):
         await manager.stop(CREDS, "no-such-launch", None)
+
+
+# --- engines and phases ------------------------------------------------------------------
+
+
+async def test_start_passes_the_launch_config_and_status_returns_it(
+    manager: GpuManager, launcher: FakeLauncher
+) -> None:
+    cfg = LaunchConfig(engine="sglang", gpu="L4")
+    result = await manager.start(CREDS, cfg)
+    assert launcher.created_with_configs == [cfg]
+    status = await manager.status(CREDS, result.sandbox_key, result.launch_id, None)
+    assert status.config == cfg
+    assert launcher.tunnel_ports == [30000]  # SGLang's port, from the launch record
+
+
+async def test_status_phases_follow_progress(manager: GpuManager, launcher: FakeLauncher) -> None:
+    launcher.gate = asyncio.Event()
+    result = await manager.start(CREDS)
+    status = await manager.status(CREDS, result.sandbox_key, result.launch_id, None)
+    assert status.phase is LaunchPhase.CREATING
+
+    launcher.gate.set()
+    await asyncio.sleep(0.01)
+    status = await manager.status(CREDS, result.sandbox_key, result.launch_id, None)
+    assert status.phase is LaunchPhase.CREATING  # sandbox exists, no tunnel yet
+
+    launcher.tunnel_url = TUNNEL
+    with respx.mock:
+        respx.get(f"{TUNNEL}/v1/models").mock(side_effect=httpx.ConnectError("not yet"))
+        status = await manager.status(CREDS, result.sandbox_key, result.launch_id, None)
+    assert status.phase is LaunchPhase.LOADING
+
+    with respx.mock:
+        respx.get(f"{TUNNEL}/v1/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": "m"}]})
+        )
+        status = await manager.status(CREDS, result.sandbox_key, result.launch_id, None)
+    assert status.phase is LaunchPhase.READY
+
+
+async def test_stateless_status_uses_the_engine_the_browser_names(
+    manager: GpuManager, launcher: FakeLauncher
+) -> None:
+    await manager.status(CREDS, "k" * 32, None, "sb-other123", "sglang")
+    await manager.status(CREDS, "k" * 32, None, "sb-other456")
+    assert launcher.tunnel_ports == [30000, 8000]
+
+
+async def test_tunnel_urls_are_cached_per_port(manager: GpuManager, launcher: FakeLauncher) -> None:
+    launcher.tunnel_url = TUNNEL
+    assert await manager.tunnel_url(CREDS, "sb-x1234", 8000) == TUNNEL
+    await manager.tunnel_url(CREDS, "sb-x1234", 8000)
+    await manager.tunnel_url(CREDS, "sb-x1234", 30000)
+    assert launcher.tunnel_ports == [8000, 30000]
+    await manager.stop(CREDS, None, "sb-x1234")
+    await manager.tunnel_url(CREDS, "sb-x1234", 30000)  # forgotten on stop
+    assert launcher.tunnel_ports == [8000, 30000, 30000]

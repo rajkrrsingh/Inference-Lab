@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import Iterator
 from typing import Any
@@ -9,8 +10,8 @@ from fastapi.testclient import TestClient
 
 from inference_lab.app import create_app
 from inference_lab.config import Settings
+from inference_lab.gpu.engines import BASE_MODEL
 from inference_lab.gpu.manager import GpuManager
-from inference_lab.gpu.vllm_cmd import BASE_MODEL
 from tests.fakes import FakeLauncher
 from tests.sse_helpers import parse_sse, text_response, tool_call_response
 
@@ -56,7 +57,8 @@ def _post(client: TestClient, body: dict[str, Any], headers: dict[str, str] = HE
 
 def test_personas_endpoint_feeds_the_dropdown(client: TestClient) -> None:
     personas = client.get("/api/personas").json()
-    assert [p["id"] for p in personas] == [BASE_MODEL, "ecommerce", "support"]
+    assert [p["id"] for p in personas] == ["base", "ecommerce", "support"]
+    assert [p["requires_lora"] for p in personas] == [False, True, True]
     assert [p["experimental"] for p in personas] == [False, True, True]
     assert "system_prompt" not in personas[0]
 
@@ -70,7 +72,14 @@ def test_chat_requires_credentials_and_sandbox_key(client: TestClient) -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        _body(model="gpt-4"),  # not a persona we serve
+        _body(model="gpt-4"),  # not a Hugging Face repo id
+        _body(persona="pirate"),  # not a persona we serve
+        _body(persona="support", model="Qwen/Qwen3-4B"),  # adapter only exists on Qwen2.5
+        _body(engine="tgi"),
+        _body(gpu="B200"),
+        _body(context_len=10),
+        _body(settings={"temperature": 3}),
+        _body(settings={"tools": True, "system_prompt": "be evil"}),
         _body(sandbox_id="not-a-sandbox"),
         _body(messages=[]),
         _body(messages=[{"role": "assistant", "content": "I speak first"}]),  # must end on user
@@ -127,7 +136,16 @@ def test_streams_sse_with_the_right_headers_and_events(
     names = [name for name, _ in events]
     assert names == ["tool", "token", "token", "messages", "metrics", "done"]
     assert events[0][1]["summary"] == "ORD-1001: shipped"
-    assert set(events[4][1]) == {"ttft_ms", "itl_ms", "tps", "completion_tokens", "total_ms"}
+    metrics = events[4][1]
+    assert {"ttft_ms", "itl_ms", "tps", "completion_tokens", "latency_ms", "total_ms"} <= set(
+        metrics
+    )
+    # self-describing, so the browser's runs table can compare engines side by side
+    assert metrics["engine"] == "vllm"
+    assert metrics["model"] == BASE_MODEL
+    assert metrics["gpu"] == "T4"
+    assert metrics["tools"] is True
+    assert metrics["json_output"] is False
     # the Authorization header sent to the GPU carries the per-sandbox key, not the Modal token
     assert route.calls[0].request.headers["authorization"] == f"Bearer {SANDBOX_KEY}"
 
@@ -144,3 +162,33 @@ def test_modal_credentials_never_reach_the_gpu_or_logs(
         assert secret not in blob, "Modal token forwarded to the GPU server"
         assert secret not in caplog.text
         assert secret not in response.text
+
+
+def test_sglang_chat_goes_to_the_sglang_port_with_settings(
+    client: TestClient, launcher: FakeLauncher, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(return_value=text_response("{}"))
+    body = _body(
+        engine="sglang",
+        model="Qwen/Qwen3-1.7B",
+        gpu="L4",
+        settings={"tools": False, "json_output": True, "temperature": 0.9},
+    )
+    events = parse_sse(_post(client, body).text)
+    assert launcher.tunnel_ports == [30000]
+    sent = json.loads(route.calls[0].request.content)
+    assert sent["temperature"] == 0.9
+    assert "tools" not in sent
+    assert sent["response_format"]["type"] == "json_schema"
+    metrics = next(data for name, data in events if name == "metrics")
+    assert (metrics["engine"], metrics["gpu"], metrics["temperature"]) == ("sglang", "L4", 0.9)
+
+
+def test_a_bigger_context_window_lets_a_longer_chat_through(
+    client: TestClient, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.post(ENDPOINT).mock(return_value=text_response("ok"))
+    long_turns = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 5000} for i in range(9)
+    ]
+    assert _post(client, _body(messages=long_turns, context_len=32768)).status_code == 200

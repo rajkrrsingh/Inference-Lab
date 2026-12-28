@@ -1,16 +1,28 @@
-from inference_lab.chat.personas import PERSONAS
-from inference_lab.gpu.vllm_cmd import BASE_MODEL, LORA_MODULES
+from inference_lab.chat.personas import BASE_PERSONA, PERSONAS
+from inference_lab.gpu.engines import LORA_MODULES
 from inference_lab.tools.catalog import INVENTORY
 
 
-def test_personas_match_what_vllm_serves() -> None:
-    """The dropdown value IS the OpenAI `model` parameter, so ids must match vLLM's names."""
-    assert set(PERSONAS) == {BASE_MODEL, *LORA_MODULES}
+def test_adapter_personas_match_the_loaded_lora_modules() -> None:
+    """The adapter name is what both engines know the LoRA by."""
+    adapters = {p.adapter for p in PERSONAS.values() if p.adapter}
+    assert adapters == set(LORA_MODULES)
+    assert PERSONAS[BASE_PERSONA].adapter is None
 
 
 def test_base_is_reliable_and_adapters_are_flagged_experimental() -> None:
-    assert not PERSONAS[BASE_MODEL].experimental
+    assert not PERSONAS[BASE_PERSONA].experimental
     assert all(PERSONAS[name].experimental for name in LORA_MODULES)
+
+
+def test_prompt_follows_the_tools_and_json_settings() -> None:
+    persona = PERSONAS[BASE_PERSONA]
+    no_tools = persona.prompt(tools=False)
+    assert "lookup_order" not in no_tools
+    assert "cannot look up" in no_tools
+    as_json = persona.prompt(json_output=True)
+    assert "JSON object" in as_json
+    assert "never JSON" not in as_json
 
 
 def test_every_prompt_teaches_tool_use_and_plain_text() -> None:

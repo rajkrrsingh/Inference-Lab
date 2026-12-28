@@ -20,7 +20,6 @@ from inference_lab.gpu import manager as manager_module
 from inference_lab.gpu.credentials import ModalCredentials
 from inference_lab.gpu.errors import GpuBusyError, GpuError, GpuNotFound
 from inference_lab.gpu.manager import GpuManager, LaunchState, validate_tunnel_url
-from inference_lab.gpu.vllm_cmd import BASE_MODEL
 from inference_lab.tools.builtin import default_registry
 from tests.fakes import FakeLauncher
 from tests.sse_helpers import sse_response, text_response, tool_call_response
@@ -186,7 +185,7 @@ async def _collect(client: AsyncOpenAI) -> list[Any]:
         e
         async for e in run_chat(
             client=client,
-            persona=PERSONAS[BASE_MODEL],
+            persona=PERSONAS["base"],
             history=[{"role": "user", "content": "hi"}],
             registry=default_registry(),
         )

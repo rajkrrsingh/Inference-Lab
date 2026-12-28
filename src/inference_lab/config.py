@@ -20,7 +20,11 @@ class Settings(BaseSettings):
     port: int = 8000  # Railway injects PORT; pydantic-settings maps it to `port`.
 
     # Pinned, overridable without a code change. Verify on a T4 with scripts/smoke_modal.py.
-    vllm_version: str = "0.32.0"
+    vllm_version: str = "0.32.0"  # image tag vllm/vllm-openai:v<version>
+    sglang_version: str = "0.6.4"  # image tag lmsysorg/sglang:v<version>
+    # Modal stops a sandbox after this long with no activity, and always after the lifetime.
+    gpu_idle_timeout_seconds: int = 1800
+    gpu_max_lifetime_seconds: int = 4 * 3600
     # How long POST /api/gpu/start waits for sandbox creation before answering anyway.
     gpu_start_grace_seconds: float = 15.0
 

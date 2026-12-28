@@ -1,10 +1,12 @@
-"""The chat orchestration loop: stream from vLLM, run tools, stream again, emit SSE events.
+"""The chat orchestration loop: stream from the engine, run tools, stream again, emit SSE events.
+
+The same loop serves vLLM and SGLang; `request_kwargs` is the only engine-specific part.
 
 Event contract (each is `SseEvent(event, data)`):
   token    {"text"}                         one per content delta
   tool     {"id","name","arguments","ok","summary"}
   messages {"messages": [...]}              new assistant/tool messages for browser history
-  metrics  {ttft_ms, itl_ms, tps, completion_tokens, total_ms}
+  metrics  {ttft_ms, itl_ms, tps, completion_tokens, latency_ms, total_ms, engine, model, ...}
   error    {"code","message"}               generic text only, never raw upstream detail
   done     {}                               always last
 """
@@ -19,8 +21,11 @@ from typing import Any, cast
 import openai
 from openai import AsyncOpenAI, omit
 
+from inference_lab.chat.json_schema import RESPONSE_FORMAT
 from inference_lab.chat.metrics import StreamMetrics
 from inference_lab.chat.personas import Persona
+from inference_lab.chat.schemas import ChatSettings
+from inference_lab.gpu.engines import DEFAULT_MODEL, model_info
 from inference_lab.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -49,6 +54,31 @@ class _Round:
     calls: dict[int, _PendingCall] = field(default_factory=dict)
 
 
+def request_kwargs(
+    *, engine: str, model: str, persona: Persona, settings: ChatSettings
+) -> dict[str, Any]:
+    """The per-engine differences in how a request names the model and passes extras."""
+    extra: dict[str, Any] = {}
+    if persona.repetition_penalty:
+        extra["repetition_penalty"] = persona.repetition_penalty
+    if model_info(model).qwen3:
+        # Qwen3 thinks out loud by default; off, so both engines answer the same way.
+        extra["chat_template_kwargs"] = {"enable_thinking": False}
+    name = model
+    if persona.adapter:
+        if engine == "vllm":
+            name = persona.adapter  # vLLM serves each adapter under its own model name
+        else:
+            extra["lora_path"] = persona.adapter  # SGLang picks the adapter per request
+    temperature = persona.temperature if settings.temperature is None else settings.temperature
+    return {
+        "model": name,
+        "max_tokens": persona.max_tokens,
+        "temperature": temperature,
+        "extra_body": extra or None,
+    }
+
+
 def describe_error(exc: Exception) -> SseEvent:
     """Map any failure to fixed, user-safe text. Upstream bodies are never forwarded."""
     code, message = "internal_error", "Unexpected error. Please try again."
@@ -75,40 +105,49 @@ async def run_chat(
     persona: Persona,
     history: list[dict[str, Any]],
     registry: ToolRegistry,
+    settings: ChatSettings | None = None,
+    engine: str = "vllm",
+    model: str = DEFAULT_MODEL,
+    labels: dict[str, Any] | None = None,
     clock: Callable[[], float] = time.perf_counter,
     max_tool_rounds: int = MAX_TOOL_ROUNDS,
 ) -> AsyncIterator[SseEvent]:
+    settings = settings or ChatSettings()
     metrics = StreamMetrics(clock)
     # The server owns the system prompt: client-supplied system messages are discarded.
+    system = persona.prompt(tools=settings.tools, json_output=settings.json_output)
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": persona.system_prompt},
+        {"role": "system", "content": system},
         *(m for m in history if m.get("role") != "system"),
     ]
     new_messages: list[dict[str, Any]] = []
     tool_schemas = registry.schemas()
+    base_kwargs = request_kwargs(engine=engine, model=model, persona=persona, settings=settings)
+    tool_rounds = max_tool_rounds if settings.tools else 0
+    answer_now = False  # JSON + tools: the model answered in text, so ask again with the schema
 
     try:
-        for round_index in range(max_tool_rounds + 1):
-            allow_tools = round_index < max_tool_rounds  # last round must answer in text
+        # +1 for the text answer, +1 for a possible schema answer after a discarded draft.
+        for round_index in range(tool_rounds + 2):
+            offer_tools = round_index < tool_rounds and not answer_now
+            # Tools and a forced schema do not mix in one request on either engine, so the
+            # schema is only enforced on rounds that answer in text.
+            use_schema = settings.json_output and not offer_tools
+            # JSON + tools: a text reply from a tool round is not schema-checked; hide it.
+            hidden = settings.json_output and offer_tools
             metrics.begin_round()
             current = _Round()
 
             stream = await client.chat.completions.create(
-                model=persona.id,
                 messages=cast(Any, messages),
-                tools=cast(Any, tool_schemas) if allow_tools else omit,
+                tools=cast(Any, tool_schemas) if offer_tools else omit,
+                response_format=cast(Any, RESPONSE_FORMAT) if use_schema else omit,
                 stream=True,
                 stream_options={"include_usage": True},
-                max_tokens=persona.max_tokens,
-                temperature=persona.temperature,
-                extra_body=(
-                    {"repetition_penalty": persona.repetition_penalty}
-                    if persona.repetition_penalty
-                    else None
-                ),
+                **base_kwargs,
             )
             # `async with` closes the upstream HTTP stream if the browser disconnects, which
-            # lets vLLM abort the generation instead of burning GPU on an abandoned reply.
+            # lets the engine abort the generation instead of burning GPU on an abandoned reply.
             async with stream:
                 async for chunk in stream:
                     if chunk.usage is not None:
@@ -117,9 +156,10 @@ async def run_chat(
                         continue
                     delta = chunk.choices[0].delta
                     if delta.content:
-                        metrics.on_chunk()
+                        metrics.on_chunk(visible=not hidden)
                         current.text += delta.content
-                        yield SseEvent("token", {"text": delta.content})
+                        if not hidden:
+                            yield SseEvent("token", {"text": delta.content})
                     elif delta.tool_calls:
                         metrics.on_chunk()
                     for tc in delta.tool_calls or []:
@@ -131,7 +171,10 @@ async def run_chat(
 
             # Run tools whenever the model asked for them, NOT only when finish_reason says
             # "tool_calls": vLLM reports "stop" when tool_choice is forced (smoke-run finding).
-            if not current.calls or not allow_tools:
+            if not current.calls or not offer_tools:
+                if hidden:
+                    answer_now = True  # discard the unchecked draft; answer with the schema
+                    continue
                 if current.text:
                     new_messages.append({"role": "assistant", "content": current.text})
                 break
@@ -143,7 +186,7 @@ async def run_chat(
                 call.arguments = call.arguments[:MAX_ARGS_CHARS]
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
-                "content": current.text or None,
+                "content": (None if hidden else current.text) or None,
                 "tool_calls": [
                     {
                         "id": c.id,
@@ -171,11 +214,14 @@ async def run_chat(
                 tool_msg = {"role": "tool", "tool_call_id": call.id, "content": outcome.content}
                 messages.append(tool_msg)
                 new_messages.append(tool_msg)
+            # JSON + tools: once tool results are in, answer with the schema straight away
+            # rather than offering tools again and risking another discarded draft.
+            answer_now = settings.json_output
     except Exception as exc:
         yield describe_error(exc)
         yield SseEvent("done", {})
         return
 
     yield SseEvent("messages", {"messages": new_messages})
-    yield SseEvent("metrics", metrics.snapshot().to_dict())
+    yield SseEvent("metrics", {**metrics.snapshot().to_dict(), **(labels or {})})
     yield SseEvent("done", {})

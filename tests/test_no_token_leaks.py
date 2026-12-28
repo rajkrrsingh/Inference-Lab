@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from inference_lab.app import create_app
 from inference_lab.config import Settings
+from inference_lab.gpu.engines import BASE_MODEL
 from inference_lab.gpu.manager import GpuManager
-from inference_lab.gpu.vllm_cmd import BASE_MODEL
 from inference_lab.logging import configure_logging
 from tests.fakes import FakeLauncher
 from tests.sse_helpers import text_response, tool_call_response
@@ -54,8 +54,13 @@ def test_full_session_never_exposes_modal_credentials(
 
     seen: list[Any] = []
     with TestClient(create_app(Settings(), gpu_manager=manager)) as client:
-        start = client.post("/api/gpu/start", headers=HEADERS)
+        config = {"engine": "vllm", "model": BASE_MODEL, "gpu": "T4"}
+        start = client.post("/api/gpu/start", json=config, headers=HEADERS)
         seen.append(start)
+        # a rejected launch config must not echo credentials either
+        seen.append(
+            client.post("/api/gpu/start", json={**config, "gpu": TOKEN_SECRET}, headers=HEADERS)
+        )
         key = start.json()["sandbox_key"]
         full = {**HEADERS, "X-Sandbox-Key": key}
         seen.append(
@@ -77,7 +82,7 @@ def test_full_session_never_exposes_modal_credentials(
             )
         )
 
-    assert [r.status_code for r in seen[:3]] == [200, 200, 200]
+    assert [r.status_code for r in seen[:4]] == [200, 422, 200, 200]
     output = capsys.readouterr()
     # The TestClient's own httpx2 logger prints the URLs *it* requests (including the
     # deliberately bad ?token=... one). That is client-side noise, not server output.

@@ -1,10 +1,11 @@
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
+from inference_lab.gpu.engines import Engine, LaunchConfig
 from inference_lab.gpu.errors import GpuAuthError, GpuBusyError, GpuError, GpuNotFound
-from inference_lab.gpu.manager import LaunchState
+from inference_lab.gpu.manager import LaunchPhase, LaunchState
 from inference_lab.security import Credentials, Manager, SandboxKey, rate_limit
 
 router = APIRouter(prefix="/api/gpu", tags=["gpu"])
@@ -19,6 +20,7 @@ class StartResponse(BaseModel):
     sandbox_key: str = Field(description="Per-sandbox bearer key. Keep in memory only.")
     state: LaunchState
     error: str | None = None
+    config: LaunchConfig
 
 
 class StatusResponse(BaseModel):
@@ -26,6 +28,8 @@ class StatusResponse(BaseModel):
     sandbox_id: str | None = None
     error: str | None = None
     models: list[str] = []
+    phase: LaunchPhase | None = None
+    config: LaunchConfig | None = None
 
 
 class StopRequest(BaseModel):
@@ -56,10 +60,18 @@ def gpu_error_to_http(exc: GpuError) -> HTTPException:
 
 
 @router.post("/start", dependencies=[Depends(rate_limit("gpu_start"))])
-async def start(creds: Credentials, manager: Manager) -> StartResponse:
-    """Kick off a sandbox. Returns fast: sandbox_id may be null while the image builds."""
+async def start(
+    creds: Credentials,
+    manager: Manager,
+    config: Annotated[LaunchConfig | None, Body()] = None,
+) -> StartResponse:
+    """Kick off a sandbox. Returns fast: sandbox_id may be null while the image builds.
+
+    The body picks engine, model, GPU and whitelisted engine parameters; omitted = defaults.
+    """
+    config = config or LaunchConfig()
     try:
-        result = await manager.start(creds)
+        result = await manager.start(creds, config)
     except GpuError as exc:
         raise gpu_error_to_http(exc) from None
     return StartResponse(
@@ -68,6 +80,7 @@ async def start(creds: Credentials, manager: Manager) -> StartResponse:
         sandbox_key=result.sandbox_key,
         state=result.state,
         error=result.error,
+        config=config,
     )
 
 
@@ -78,9 +91,10 @@ async def status(
     manager: Manager,
     launch_id: Annotated[str | None, Query(pattern=LAUNCH_ID)] = None,
     sandbox_id: Annotated[str | None, Query(pattern=SANDBOX_ID)] = None,
+    engine: Engine = "vllm",
 ) -> StatusResponse:
     try:
-        result = await manager.status(creds, sandbox_key, launch_id, sandbox_id)
+        result = await manager.status(creds, sandbox_key, launch_id, sandbox_id, engine)
     except GpuError as exc:
         raise gpu_error_to_http(exc) from None
     return StatusResponse(
@@ -88,6 +102,8 @@ async def status(
         sandbox_id=result.sandbox_id,
         error=result.error,
         models=result.models,
+        phase=result.phase,
+        config=result.config,
     )
 
 

@@ -132,3 +132,68 @@ def test_credentials_never_reach_responses_or_logs(
     for secret in (TOKEN_ID, TOKEN_SECRET):
         assert secret not in caplog.text
         assert all(secret not in r.text for r in responses)
+
+
+# --- launch configuration ----------------------------------------------------------------
+
+
+def test_start_without_a_body_uses_the_defaults(client: TestClient, launcher: FakeLauncher) -> None:
+    body = _start(client)
+    assert body["config"]["engine"] == "vllm"  # type: ignore[index]
+    assert body["config"]["gpu"] == "T4"  # type: ignore[index]
+    assert launcher.created_with_configs[0].model == "Qwen/Qwen2.5-1.5B-Instruct"
+
+
+def test_start_with_a_config_body(client: TestClient, launcher: FakeLauncher) -> None:
+    config = {
+        "engine": "sglang",
+        "model": "Qwen/Qwen3-4B",
+        "gpu": "A10G",
+        "sglang": {"mem_fraction_static": 0.7, "radix_cache": False},
+    }
+    response = client.post("/api/gpu/start", headers=CREDS, json=config)
+    assert response.status_code == 200, response.text
+    cfg = launcher.created_with_configs[0]
+    assert (cfg.engine, cfg.model, cfg.gpu) == ("sglang", "Qwen/Qwen3-4B", "A10G")
+    assert cfg.sglang.mem_fraction_static == 0.7
+    assert response.json()["config"]["sglang"]["radix_cache"] is False
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"engine": "tgi"},
+        {"gpu": "B200"},
+        {"model": "--trust-remote-code"},
+        {"vllm": {"gpu_memory_utilization": 2}},
+        {"vllm": {"dtype": "bfloat16"}},  # T4
+        {"extra_args": ["--foo"]},
+    ],
+)
+def test_start_rejects_a_bad_config_before_touching_modal(
+    client: TestClient, launcher: FakeLauncher, config: dict[str, object]
+) -> None:
+    response = client.post("/api/gpu/start", headers=CREDS, json=config)
+    assert response.status_code == 422
+    assert launcher.created_with_keys == []
+
+
+def test_status_reports_phase_and_config(client: TestClient) -> None:
+    started = _start(client)
+    headers = {**CREDS, "X-Sandbox-Key": started["sandbox_key"]}
+    status = client.get(f"/api/gpu/status?launch_id={started['launch_id']}", headers=headers)
+    assert status.json()["phase"] == "creating"
+    assert status.json()["config"]["engine"] == "vllm"
+
+
+def test_status_rejects_an_unknown_engine(client: TestClient) -> None:
+    headers = {**CREDS, "X-Sandbox-Key": "k" * 32}
+    response = client.get("/api/gpu/status?sandbox_id=sb-abc123&engine=tgi", headers=headers)
+    assert response.status_code == 422
+
+
+def test_options_endpoint_is_public_and_includes_the_idle_timeout(client: TestClient) -> None:
+    data = client.get("/api/options").json()
+    assert data["idle_timeout_seconds"] == 1800
+    assert data["default_engine"] == "vllm"
+    assert {g["id"] for g in data["gpus"]} == {"T4", "L4", "A10G", "A100-40GB", "A100-80GB", "H100"}
