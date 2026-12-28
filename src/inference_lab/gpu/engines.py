@@ -263,7 +263,7 @@ def _sglang_argv(cfg: LaunchConfig, api_key: str) -> list[str]:
         "flashinfer",
         "--sampling-backend",
         "pytorch",
-        "--cuda-graph-max-bs",
+        "--cuda-graph-max-bs-decode",  # SGLang 1.0 split the old --cuda-graph-max-bs per phase
         str(p.cuda_graph_max_bs),
         # SGLang reads its key only from the command line. argv is visible to `ps` inside the
         # sandbox, which belongs to the visitor alone, and the key is per-sandbox and random.
@@ -275,13 +275,14 @@ def _sglang_argv(cfg: LaunchConfig, api_key: str) -> list[str]:
             "--enable-lora",
             "--max-lora-rank",
             str(MAX_LORA_RANK),
-            "--max-loras-per-batch",
-            "3",  # 2 adapters + base
+            "--max-device-loras",  # 1.0 name of --max-loras-per-batch
+            "3",  # GPU slots: 2 adapters + the base model
             "--lora-paths",
             *(f"{name}={repo}" for name, repo in LORA_MODULES.items()),
         ]
     if cfg.cuda_graph_disabled:
-        argv.append("--disable-cuda-graph")
+        # SGLang 1.0 removed --disable-cuda-graph (passing it aborts the launch).
+        argv += ["--disable-decode-cuda-graph", "--disable-prefill-cuda-graph"]
     if not p.radix_cache:
         argv.append("--disable-radix-cache")
     return argv

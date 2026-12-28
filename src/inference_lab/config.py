@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     # Pinned, overridable without a code change. Verify on a T4 with scripts/smoke_modal.py.
     vllm_version: str = "0.32.0"  # image tag vllm/vllm-openai:v<version>
-    sglang_version: str = "0.6.4"  # image tag lmsysorg/sglang:v<version>
+    sglang_version: str = "1.0.1"  # image tag lmsysorg/sglang:v<version>
     # Modal stops a sandbox after this long with no activity, and always after the lifetime.
     gpu_idle_timeout_seconds: int = 1800
     gpu_max_lifetime_seconds: int = 4 * 3600

@@ -34,7 +34,7 @@ class ModalLauncher:
     def __init__(
         self,
         vllm_version: str,
-        sglang_version: str = "0.6.4",
+        sglang_version: str = "1.0.1",
         *,
         idle_timeout: int = IDLE_TIMEOUT_SECONDS,
         max_lifetime: int = MAX_LIFETIME_SECONDS,

@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
+from inference_lab.config import Settings
 from inference_lab.gpu.engines import (
     BASE_MODEL,
     ENGINE_PORT,
@@ -64,7 +65,7 @@ def test_sglang_default_argv_on_l4() -> None:
     assert _value_after(argv, "--api-key") == KEY
     for flag in ("--enable-cache-report", "--enable-metrics"):
         assert flag in argv
-    assert "--disable-cuda-graph" not in argv  # only a T4 default
+    assert "--disable-decode-cuda-graph" not in argv  # only a T4 default
     assert "--disable-radix-cache" not in argv
 
 
@@ -78,11 +79,11 @@ def test_t4_drops_vllm_flashinfer_and_uses_float16() -> None:
 
 
 def test_t4_disables_sglang_cuda_graphs_by_default_but_can_be_overridden() -> None:
-    assert "--disable-cuda-graph" in build_argv(_cfg(engine="sglang"), KEY)
+    assert "--disable-decode-cuda-graph" in build_argv(_cfg(engine="sglang"), KEY)
     on = _cfg(engine="sglang", sglang={"disable_cuda_graph": False})
-    assert "--disable-cuda-graph" not in build_argv(on, KEY)
+    assert "--disable-decode-cuda-graph" not in build_argv(on, KEY)
     off = _cfg(engine="sglang", gpu="H100", sglang={"disable_cuda_graph": True})
-    assert "--disable-cuda-graph" in build_argv(off, KEY)
+    assert "--disable-decode-cuda-graph" in build_argv(off, KEY)
 
 
 def test_vllm_flashinfer_can_be_turned_off_elsewhere() -> None:
@@ -154,7 +155,7 @@ def test_lora_flags_only_for_the_lora_model() -> None:
 
 def test_sglang_serves_three_loras_per_batch() -> None:
     argv = build_argv(_cfg(engine="sglang"), KEY)
-    assert _value_after(argv, "--max-loras-per-batch") == "3"
+    assert _value_after(argv, "--max-device-loras") == "3"
 
 
 def test_custom_model_ids_are_accepted_and_get_conservative_info() -> None:
@@ -209,3 +210,22 @@ def test_options_are_the_single_source_of_truth_for_the_ui() -> None:
     assert data["params"]["vllm"]["defaults"]["gpu_memory_utilization"] == 0.6
     assert data["params"]["sglang"]["defaults"]["chunked_prefill_size"] == 2048
     assert data["params"]["sglang"]["properties"]["mem_fraction_static"]["maximum"] == 0.95
+
+
+# Flags SGLang 1.0 removed or renamed; passing a removed one aborts the server at startup.
+SGLANG_1_REMOVED = ["--disable-cuda-graph", "--cuda-graph-max-bs", "--max-loras-per-batch"]
+
+
+@pytest.mark.parametrize("gpu", ["T4", "L4", "H100"])
+def test_sglang_argv_uses_only_flags_that_exist_in_sglang_1(gpu: str) -> None:
+    cfg = _cfg(engine="sglang", gpu=gpu, sglang={"radix_cache": False, "disable_cuda_graph": True})
+    argv = build_argv(cfg, KEY)
+    for flag in SGLANG_1_REMOVED:
+        assert flag not in argv
+    assert _value_after(argv, "--cuda-graph-max-bs-decode") == "128"
+    assert "--disable-prefill-cuda-graph" in argv
+
+
+def test_sglang_image_tag_is_a_real_release() -> None:
+    # 0.6.x never existed (0.5.23 -> 1.0.0); the tag must match the flags above.
+    assert Settings().sglang_version == "1.0.1"

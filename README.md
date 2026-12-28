@@ -82,7 +82,7 @@ uv run python scripts/e2e_public.py https://<app-url> sglang    # against a depl
 | `LOG_LEVEL` | `INFO` | |
 | `GPU_START_GRACE_SECONDS` | `15` | How long `/api/gpu/start` waits before answering (keep well under the host's request timeout) |
 | `VLLM_VERSION` | `0.32.0` | Tag of the `vllm/vllm-openai` image |
-| `SGLANG_VERSION` | `0.6.4` | Tag of the `lmsysorg/sglang` image |
+| `SGLANG_VERSION` | `1.0.1` | Tag of the `lmsysorg/sglang` image |
 | `GPU_IDLE_TIMEOUT_SECONDS` | `1800` | Sandbox stops after this long without requests (also the UI's countdown) |
 | `GPU_MAX_LIFETIME_SECONDS` | `14400` | Hard cap on a sandbox's lifetime |
 | `PORT` | `8000` | Injected by Railway |
