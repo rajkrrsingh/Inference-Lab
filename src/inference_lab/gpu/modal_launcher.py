@@ -25,7 +25,9 @@ warnings.filterwarnings("ignore", category=modal.exception.ServerWarning)
 
 APP_NAME = "inference-lab"
 CACHE_VOLUME = "inference-lab-hf-cache"
-HF_CACHE_DIR = "/root/.cache/huggingface"
+# Our own top-level path: Modal refuses to mount a volume over a non-empty directory, and the
+# SGLang image ships files in /root/.cache/huggingface. HF_HOME points here for both engines.
+HF_CACHE_DIR = "/hf-cache"
 IDLE_TIMEOUT_SECONDS = 1800
 MAX_LIFETIME_SECONDS = 4 * 3600
 

@@ -30,3 +30,9 @@ def test_other_warnings_are_not_swallowed() -> None:
         importlib.reload(launcher_module)
         warnings.warn("something else", UserWarning, stacklevel=1)
     assert len(caught) == 1
+
+
+def test_hf_cache_volume_mounts_outside_paths_the_engine_images_populate() -> None:
+    # Modal refuses to mount over a non-empty dir; lmsysorg/sglang ships /root/.cache/huggingface.
+    assert not launcher_module.HF_CACHE_DIR.startswith(("/root", "/home", "/usr", "/opt"))
+    assert launcher_module.HF_CACHE_DIR == "/hf-cache"
