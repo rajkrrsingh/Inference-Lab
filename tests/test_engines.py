@@ -59,7 +59,7 @@ def test_sglang_default_argv_on_l4() -> None:
     assert _value_after(argv, "--mem-fraction-static") == "0.6"
     assert _value_after(argv, "--chunked-prefill-size") == "2048"
     assert _value_after(argv, "--context-length") == "4096"
-    assert _value_after(argv, "--tool-call-parser") == "qwen25"
+    assert _value_after(argv, "--tool-call-parser") == "qwen"
     assert _value_after(argv, "--attention-backend") == "flashinfer"
     assert _value_after(argv, "--sampling-backend") == "pytorch"
     assert _value_after(argv, "--api-key") == KEY
@@ -229,3 +229,60 @@ def test_sglang_argv_uses_only_flags_that_exist_in_sglang_1(gpu: str) -> None:
 def test_sglang_image_tag_is_a_real_release() -> None:
     # 0.6.x never existed (0.5.23 -> 1.0.0); the tag must match the flags above.
     assert Settings().sglang_version == "1.0.1"
+
+
+# Copied from `sglang serve --help` of lmsysorg/sglang:v1.0.1 (the image tag in config.py).
+# If SGLANG_VERSION changes, re-check these against the new image's --help.
+SGLANG_1_0_1_FLAGS = {
+    "--model-path",
+    "--host",
+    "--port",
+    "--served-model-name",
+    "--mem-fraction-static",
+    "--context-length",
+    "--chunked-prefill-size",
+    "--kv-cache-dtype",
+    "--dtype",
+    "--enable-cache-report",
+    "--enable-metrics",
+    "--tool-call-parser",
+    "--attention-backend",
+    "--sampling-backend",
+    "--cuda-graph-max-bs-decode",
+    "--api-key",
+    "--enable-lora",
+    "--max-lora-rank",
+    "--max-device-loras",
+    "--lora-paths",
+    "--disable-decode-cuda-graph",
+    "--disable-prefill-cuda-graph",
+    "--disable-radix-cache",
+}
+SGLANG_1_0_1_CHOICES = {
+    "--kv-cache-dtype": {"auto", "fp8_e5m2", "fp8_e4m3", "bf16", "bfloat16", "int8"},
+    "--dtype": {"auto", "half", "float16", "bfloat16", "float", "float32"},
+    "--attention-backend": {"triton", "torch_native", "flashinfer", "fa3", "fa4"},
+    "--sampling-backend": {"pytorch", "flashinfer"},
+    "--tool-call-parser": {"qwen", "hermes", "qwen3_coder", "llama3", "mistral"},
+}
+
+
+@pytest.mark.parametrize("gpu", ["T4", "L4"])
+@pytest.mark.parametrize("kv", ["auto", "fp8_e4m3", "fp8_e5m2"])
+def test_sglang_argv_matches_the_real_v1_0_1_cli(gpu: str, kv: str) -> None:
+    dtype = "float16" if gpu == "T4" else "bfloat16"
+    cfg = _cfg(
+        engine="sglang",
+        gpu=gpu,
+        sglang={
+            "kv_cache_dtype": kv,
+            "dtype": dtype,
+            "radix_cache": False,
+            "disable_cuda_graph": True,
+        },
+    )
+    argv = build_argv(cfg, KEY)[3:]  # skip "python3 -m sglang.launch_server"
+    flags = {a for a in argv if a.startswith("--")}
+    assert flags <= SGLANG_1_0_1_FLAGS, flags - SGLANG_1_0_1_FLAGS
+    for flag, allowed in SGLANG_1_0_1_CHOICES.items():
+        assert _value_after(argv, flag) in allowed, flag

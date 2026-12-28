@@ -258,7 +258,7 @@ def _sglang_argv(cfg: LaunchConfig, api_key: str) -> list[str]:
         "--enable-cache-report",  # replies say how many prompt tokens came from the cache
         "--enable-metrics",  # running totals at /metrics
         "--tool-call-parser",
-        "qwen25",
+        "qwen",  # SGLang 1.0 renamed the Qwen2.5 parser from qwen25 (now rejected) to qwen
         "--attention-backend",
         "flashinfer",
         "--sampling-backend",
